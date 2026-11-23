@@ -8,6 +8,7 @@ interface ImportMetaEnv {
   readonly VITE_AWS_REGION: string
   readonly VITE_IDP_ENABLED: string
   readonly VITE_INSIGHTS_SUGGEST_FIX_ENABLED: string
+  readonly VITE_DECODER_RING_LINKS_ENABLED: string
   readonly VITE_COGNITO_DOMAIN: string
   readonly VITE_COGNITO_REDIRECT_SIGN_IN: string
   // more env variables...

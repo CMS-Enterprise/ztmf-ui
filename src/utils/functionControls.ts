@@ -1,0 +1,75 @@
+import { useQuery } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
+import axiosInstance from '@/axiosConfig'
+import { apiPaths, queryKeys } from '@/api/keys'
+import type { QuestionControl, SystemControls } from '@/types'
+
+// An older API or decoder ring can leave a list field out; read it as empty.
+const withLists = (c: QuestionControl): QuestionControl => ({
+  ...c,
+  maturities: Array.isArray(c.maturities) ? c.maturities : [],
+  baselines: Array.isArray(c.baselines) ? c.baselines : [],
+})
+
+const NO_SYSTEM_CONTROLS: SystemControls = { status: 'disabled', functions: {} }
+
+/**
+ * Fetches several of a system's functions' controls in one request, read from
+ * the system's catalog once. A body without a functions map reads as
+ * unavailable, so a bad response cannot break the page.
+ */
+export async function fetchSystemControls(
+  systemId: number,
+  functionIds: readonly number[],
+  signal?: AbortSignal
+): Promise<SystemControls> {
+  let response
+  try {
+    response = await axiosInstance.get<{ data?: SystemControls }>(
+      apiPaths.fismaSystems.controls(systemId, functionIds),
+      // The card renders a refusal itself, by hiding; no permission snackbar.
+      { signal, skipPermissionNotification: true }
+    )
+  } catch (err) {
+    // An API without the route (deployed ahead of the backend) has no decoder
+    // ring either, and a system the user cannot read has nothing to show:
+    // hide the controls rather than report an outage.
+    const status = isAxiosError(err) ? err.response?.status : undefined
+    if (status === 404 || status === 403) return NO_SYSTEM_CONTROLS
+    throw err
+  }
+  const data = response.data?.data
+  if (!data || typeof data.functions !== 'object' || data.functions === null)
+    return { status: 'unavailable', functions: {} }
+  const functions: SystemControls['functions'] = {}
+  for (const [id, fc] of Object.entries(data.functions)) {
+    functions[id] = {
+      ...fc,
+      controls: Array.isArray(fc?.controls) ? fc.controls.map(withLists) : [],
+    }
+  }
+  return { ...data, functions }
+}
+
+/**
+ * Reads several of a system's functions' controls at once, for the
+ * questionnaire's controls card and the Pillar Scores breakdown. Refetched on
+ * every open and on refocus, so a change in decoder ring shows on refresh; the
+ * API revalidates with decoder ring, which costs a 304 while nothing has changed.
+ * @param systemId - The system; its OpDiv picks the catalog.
+ * @param functionIds - The functions to read; nothing is read while empty.
+ */
+export function useSystemControls(
+  systemId: number | undefined,
+  functionIds: readonly number[]
+) {
+  return useQuery({
+    queryKey: queryKeys.fismaSystems.controls(systemId ?? 0, functionIds),
+    queryFn: ({ signal }) =>
+      fetchSystemControls(systemId!, functionIds, signal),
+    enabled: systemId !== undefined && functionIds.length > 0,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    meta: { suppressErrorNotification: true },
+  })
+}

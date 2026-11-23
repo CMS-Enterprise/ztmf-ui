@@ -103,6 +103,10 @@ export const apiPaths = {
       withQuery(`/fismasystems/${systemId}/questions`, {
         datacallid: datacallId,
       }),
+    controls: (systemId: ApiId, functionIds: readonly ApiId[]) =>
+      withQuery(`/fismasystems/${systemId}/controls`, {
+        functionid: functionIds,
+      }),
     delegates: (systemId: ApiId) => `/fismasystems/${systemId}/delegates`,
     delegate: (systemId: ApiId, userId: ApiId) =>
       `/fismasystems/${systemId}/delegates/${userId}`,
@@ -258,6 +262,14 @@ export const queryKeys = {
         keyId(systemId),
         'questions',
         { datacallId: keyId(datacallId) },
+      ] as const,
+    controls: (systemId: ApiId, functionIds: readonly ApiId[]) =>
+      [
+        'fisma-systems',
+        'detail',
+        keyId(systemId),
+        'controls',
+        { functionIds: functionIds.map((id) => keyId(id)) },
       ] as const,
     delegates: (systemId: ApiId) =>
       ['fisma-systems', 'detail', keyId(systemId), 'delegates'] as const,
