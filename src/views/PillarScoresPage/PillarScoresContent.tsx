@@ -6,6 +6,7 @@ import { sortDatacallsByDeadline } from '@/utils/sortDatacallsByDeadline'
 import HeroRow from './components/HeroRow'
 import PillarGrid from './components/PillarGrid'
 import QuestionBreakdown from './QuestionBreakdown'
+import type { SystemControlProfile } from '@/views/QuestionnairePage/fipsBaseline'
 
 /** Props for {@link PillarScoresContent}. */
 export interface PillarScoresContentProps {
@@ -26,6 +27,8 @@ export interface PillarScoresContentProps {
    * when the list is absent.
    */
   datacalls?: datacall[]
+  /** The system's FIPS level and HVA flag, for its Decoder Ring controls; null if unknown. */
+  systemProfile?: SystemControlProfile | null
 }
 
 /**
@@ -52,6 +55,7 @@ export default function PillarScoresContent({
   currentDatacallName,
   previousDatacallName,
   datacalls,
+  systemProfile = null,
 }: PillarScoresContentProps) {
   // Score datacallids ordered newest-first. Deadline order via the shared
   // datacalls list when available (the real "newest" - historical loads can
@@ -131,6 +135,7 @@ export default function PillarScoresContent({
       <QuestionBreakdown
         fismasystemid={fismasystemid}
         datacallid={latestScore.datacallid}
+        systemProfile={systemProfile}
       />
     </Box>
   )

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import Box from '@mui/material/Box'
 import Table from '@mui/material/Table'
 import TableBody from '@mui/material/TableBody'
 import TableCell from '@mui/material/TableCell'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
+import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import { colors } from '@/theme/tokens'
 import type { ScoreTier } from '@/types'
@@ -14,6 +15,20 @@ import FilterAutocomplete from './components/FilterAutocomplete'
 import BreakdownHeadCell from './components/BreakdownHeadCell'
 import { breakdownCellSx } from './components/breakdownCellSx'
 import { useQuestionBreakdown } from './useQuestionBreakdown'
+import { useSystemControls } from '@/utils/functionControls'
+import type { SystemControls } from '@/types'
+import {
+  maturityTargetFor,
+  type SystemControlProfile,
+} from '@/views/QuestionnairePage/fipsBaseline'
+import {
+  ControlChips,
+  DecoderRingSource,
+} from '@/views/QuestionnairePage/components/DecoderRingControls'
+import {
+  neededControls,
+  nextLevelControls,
+} from '@/views/QuestionnairePage/components/decoderRingLogic'
 
 /** Tier filter options in display order. */
 const TIER_OPTIONS: ScoreTier[] = [
@@ -30,6 +45,8 @@ export type QuestionBreakdownProps = {
   fismasystemid: number
   /** Datacall the per-question scores are pulled from. */
   datacallid: number
+  /** The system's FIPS level and HVA flag, for its Decoder Ring controls; null if unknown. */
+  systemProfile?: SystemControlProfile | null
 }
 
 /**
@@ -48,11 +65,17 @@ export type QuestionBreakdownProps = {
 export default function QuestionBreakdown({
   fismasystemid,
   datacallid,
+  systemProfile = null,
 }: QuestionBreakdownProps) {
   const { rows, loading, pillarOptions } = useQuestionBreakdown(
     fismasystemid,
     datacallid
   )
+  const functionIds = useMemo(() => rows.map((r) => r.functionid), [rows])
+  const { data: controls } = useSystemControls(fismasystemid, functionIds)
+  // No column at all where decoder ring is off, or before the first answer.
+  const showControls = controls !== undefined && controls.status !== 'disabled'
+  const [openFunction, setOpenFunction] = useState<number>()
   const [pillarFilter, setPillarFilter] = useState<string | null>(null)
   const [tierFilter, setTierFilter] = useState<ScoreTier | null>(null)
 
@@ -89,6 +112,9 @@ export default function QuestionBreakdown({
               ? 'Loading...'
               : `${rows.length} ${rows.length === 1 ? 'question' : 'questions'}`}
           </Typography>
+          {showControls && (
+            <ControlsLegend controls={controls} systemProfile={systemProfile} />
+          )}
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
           <FilterAutocomplete
@@ -121,39 +147,191 @@ export default function QuestionBreakdown({
                 Pillar · Function
               </BreakdownHeadCell>
               <BreakdownHeadCell>Question</BreakdownHeadCell>
+              {showControls && (
+                <BreakdownHeadCell sx={{ width: 250 }}>
+                  Related controls
+                </BreakdownHeadCell>
+              )}
               <BreakdownHeadCell align="right" sx={{ width: 200 }}>
                 Score
               </BreakdownHeadCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {filtered.map((r) => (
-              <TableRow key={r.scoreid}>
-                <TableCell sx={breakdownCellSx}>
-                  <Typography
-                    sx={{ fontSize: 13, fontWeight: 600, color: colors.ink }}
-                  >
-                    {r.pillar}
-                  </Typography>
-                  {r.functionName && (
-                    <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
-                      {r.functionName}
-                    </Typography>
+            {filtered.map((r) => {
+              const fc = controls?.functions[String(r.functionid)]
+              const open = openFunction === r.functionid
+              const next = fc
+                ? nextLevelControls(fc.controls, systemProfile, r.rawScore)
+                : new Set<string>()
+              return (
+                <Fragment key={r.scoreid}>
+                  <TableRow>
+                    <TableCell sx={breakdownCellSx}>
+                      <Typography
+                        sx={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: colors.ink,
+                        }}
+                      >
+                        {r.pillar}
+                      </Typography>
+                      {r.functionName && (
+                        <Typography
+                          sx={{ fontSize: 12, color: colors.neutral500 }}
+                        >
+                          {r.functionName}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell sx={breakdownCellSx}>
+                      <Typography sx={{ fontSize: 13, color: colors.ink }}>
+                        {r.question}
+                      </Typography>
+                    </TableCell>
+                    {showControls && (
+                      <TableCell sx={breakdownCellSx}>
+                        {fc && fc.controls.length > 0 ? (
+                          <ControlsToggle
+                            count={
+                              neededControls(fc.controls, systemProfile).length
+                            }
+                            nextCount={next.size}
+                            open={open}
+                            controlsId={`controls-${r.functionid}`}
+                            onClick={() =>
+                              setOpenFunction(open ? undefined : r.functionid)
+                            }
+                          />
+                        ) : (
+                          <Typography
+                            sx={{ fontSize: 12, color: colors.neutral500 }}
+                          >
+                            {fc?.notInCatalog
+                              ? 'Not in this catalog'
+                              : 'None mapped'}
+                          </Typography>
+                        )}
+                      </TableCell>
+                    )}
+                    <TableCell align="right" sx={breakdownCellSx}>
+                      <ScoreCell score={r.displayScore} tier={r.tier} />
+                    </TableCell>
+                  </TableRow>
+                  {open && fc && (
+                    <TableRow>
+                      <TableCell
+                        colSpan={4}
+                        id={`controls-${r.functionid}`}
+                        sx={{ ...breakdownCellSx, bgcolor: colors.surfaceAlt }}
+                      >
+                        <ControlChips
+                          idPrefix={`controls-${r.functionid}`}
+                          controls={fc.controls}
+                          systemProfile={systemProfile}
+                          nextLevel={next}
+                        />
+                      </TableCell>
+                    </TableRow>
                   )}
-                </TableCell>
-                <TableCell sx={breakdownCellSx}>
-                  <Typography sx={{ fontSize: 13, color: colors.ink }}>
-                    {r.question}
-                  </Typography>
-                </TableCell>
-                <TableCell align="right" sx={breakdownCellSx}>
-                  <ScoreCell score={r.displayScore} tier={r.tier} />
-                </TableCell>
-              </TableRow>
-            ))}
+                </Fragment>
+              )
+            })}
           </TableBody>
         </Table>
       )}
     </Card>
+  )
+}
+
+const TARGET_LABEL: Record<number, string> = {
+  2: 'Initial',
+  3: 'Advanced',
+  4: 'Optimal',
+}
+
+/** The column's catalog and what gold means, under the card title. */
+function ControlsLegend({
+  controls,
+  systemProfile,
+}: {
+  controls: SystemControls
+  systemProfile: SystemControlProfile | null
+}) {
+  return (
+    <Box sx={{ mt: 0.5 }}>
+      {controls.catalogLabel && (
+        <DecoderRingSource catalogLabel={controls.catalogLabel} />
+      )}
+      {controls.status === 'unavailable' && (
+        <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
+          {"Decoder Ring isn't responding, so controls can't be shown."}
+        </Typography>
+      )}
+      {controls.status === 'stale' && (
+        <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
+          {"Decoder Ring isn't responding; showing the last copy."}
+        </Typography>
+      )}
+      {systemProfile && (
+        <Typography sx={{ fontSize: 12, color: colors.primary }}>
+          {`Filled: controls tagged for a maturity between the answer and this system's FIPS ${systemProfile.level} target (${TARGET_LABEL[maturityTargetFor(systemProfile.level)]}).`}
+        </Typography>
+      )}
+    </Box>
+  )
+}
+
+/** A row's control count, and how many are for the next level, opening its chips. */
+function ControlsToggle({
+  count,
+  nextCount,
+  open,
+  controlsId,
+  onClick,
+}: {
+  count: number
+  nextCount: number
+  open: boolean
+  controlsId: string
+  onClick: () => void
+}) {
+  return (
+    <Button
+      size="small"
+      aria-expanded={open}
+      aria-controls={open ? controlsId : undefined}
+      onClick={onClick}
+      sx={{
+        textTransform: 'none',
+        px: 1,
+        py: 0.25,
+        minWidth: 0,
+        borderRadius: '999px',
+        bgcolor: colors.primary50,
+        color: colors.ink900,
+        fontSize: 12,
+        fontWeight: 600,
+        gap: 0.75,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {`${count} ${count === 1 ? 'control' : 'controls'}`}
+      {nextCount > 0 && (
+        <Box
+          component="span"
+          sx={{
+            bgcolor: colors.primary,
+            color: colors.white,
+            borderRadius: '999px',
+            px: 0.75,
+            fontSize: 11,
+          }}
+        >
+          {`${nextCount} for next level`}
+        </Box>
+      )}
+    </Button>
   )
 }
