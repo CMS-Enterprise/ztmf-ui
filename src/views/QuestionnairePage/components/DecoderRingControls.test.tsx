@@ -1,0 +1,470 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import axiosInstance from '@/axiosConfig'
+import CONFIG from '@/utils/config'
+import { renderWithQueryClient } from '@/test-utils/renderWithQueryClient'
+import type { QuestionControls } from '@/types'
+import DecoderRingControls from './DecoderRingControls'
+
+jest.mock('@/axiosConfig', () => ({
+  __esModule: true,
+  default: { get: jest.fn() },
+}))
+jest.mock('@/utils/config', () => ({
+  __esModule: true,
+  default: { DECODER_RING_LINKS_ENABLED: true },
+}))
+
+const get = axiosInstance.get as jest.Mock
+
+// The API answers for every function in the questionnaire; these tests view 7.
+const respond = ({ notInCatalog, controls, ...catalog }: QuestionControls) =>
+  get.mockResolvedValue({
+    data: {
+      data: { ...catalog, functions: { 7: { notInCatalog, controls } } },
+    },
+  })
+
+const control = (n: number, baselines = ['Low', 'Moderate']) => ({
+  controlNumber: `AC-${String(n).padStart(2, '0')}`,
+  oscalId: null,
+  title: `Control ${n}`,
+  parentControlNumber: null,
+  maturities: ['INITIAL'],
+  baselines,
+  href: `http://dr.test/control/AC-${String(n).padStart(2, '0')}`,
+})
+
+const chip = (name: string | RegExp) => screen.findByRole('button', { name })
+
+describe('DecoderRingControls', () => {
+  beforeEach(() => {
+    get.mockReset()
+    CONFIG.DECODER_RING_LINKS_ENABLED = true
+  })
+
+  it('is a region in the rail, naming its catalog', async () => {
+    respond({
+      status: 'ok',
+      catalogLabel: 'CMS ARS 5.2',
+      controls: [control(1)],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    expect(
+      await screen.findByRole('region', { name: 'Related controls' })
+    ).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith(
+      '/fismasystems/1/controls?functionid=7',
+      expect.anything()
+    )
+    expect(
+      screen.getByText('CMS ARS 5.2, from Decoder Ring')
+    ).toBeInTheDocument()
+  })
+
+  it("asks for the system's catalog", async () => {
+    respond({
+      status: 'ok',
+      catalogLabel: 'NIST SP 800-53 Rev 5',
+      controls: [control(1)],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1001}
+      />
+    )
+    expect(
+      await screen.findByText('NIST SP 800-53 Rev 5, from Decoder Ring')
+    ).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith(
+      '/fismasystems/1001/controls?functionid=7',
+      expect.anything()
+    )
+  })
+
+  it("shows a chip per control and the picked control's details", async () => {
+    respond({ status: 'ok', controls: [control(1), control(2)] })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    const c2 = await chip('AC-02 Control 2')
+    expect(screen.queryByText('Control 2')).not.toBeInTheDocument()
+    await userEvent.click(c2)
+    expect(c2).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Control 2')).toBeInTheDocument()
+    expect(screen.getByText('Supports Initial maturity')).toBeInTheDocument()
+    expect(
+      screen.getByText('Required for Low, Moderate systems')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', {
+        name: 'View AC-02 in Decoder Ring (opens in a new tab)',
+      })
+    ).toHaveAttribute('href', 'http://dr.test/control/AC-02')
+
+    await userEvent.click(c2)
+    expect(screen.queryByText('Control 2')).not.toBeInTheDocument()
+  })
+
+  it('hides the link when the flag is off', async () => {
+    CONFIG.DECODER_RING_LINKS_ENABLED = false
+    respond({ status: 'ok', controls: [control(2)] })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    await userEvent.click(await chip('AC-02 Control 2'))
+    expect(screen.getByText('Control 2')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('lists only what the system needs, counting HVA on top of its level', async () => {
+    respond({
+      status: 'ok',
+      controls: [
+        control(1, ['Low', 'Moderate', 'High']),
+        control(2, ['HVA']),
+        control(3, ['High']),
+      ],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        systemProfile={{ level: 'Moderate', hva: true }}
+      />
+    )
+
+    expect(
+      await screen.findByText('This system is FIPS Moderate and an HVA')
+    ).toBeInTheDocument()
+    // AC-01 by its level and AC-02 as an HVA; AC-03 is not needed, so hidden.
+    expect(await chip('AC-01 Control 1')).toBeInTheDocument()
+    expect(await chip('AC-02 Control 2')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^AC-03/ })
+    ).not.toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Show 1 not required for this system',
+      })
+    )
+    await userEvent.click(
+      await chip('AC-03 Control 3, not required for this system')
+    )
+    expect(screen.getByText('Not required for this system')).toBeInTheDocument()
+  })
+
+  it('says so when the system needs none of the mapped controls', async () => {
+    respond({ status: 'ok', controls: [control(3, ['High'])] })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        systemProfile={{ level: 'Low', hva: false }}
+      />
+    )
+    expect(
+      await screen.findByText(
+        'None of the mapped controls are required for this system.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('lists Supplemental as tailoring, not as a kind of system', async () => {
+    respond({ status: 'ok', controls: [control(1, ['Supplemental'])] })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    await userEvent.click(await chip('AC-01 Control 1'))
+    expect(
+      screen.getByText('Supplemental: optional, for tailoring')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Required for/)).not.toBeInTheDocument()
+  })
+
+  it("shows CISA's designation when the catalog carries one", async () => {
+    respond({
+      status: 'ok',
+      catalogLabel: 'NIST SP 800-53 Rev 5',
+      controls: [{ ...control(2), designation: 'KEY' }],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    await userEvent.click(await chip('AC-02 Control 2'))
+    expect(screen.getByText('CISA: Key control')).toBeInTheDocument()
+  })
+
+  it('caps a long row until asked', async () => {
+    respond({
+      status: 'ok',
+      controls: Array.from({ length: 20 }, (_, i) => control(i + 1)),
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    expect(await screen.findAllByRole('listitem')).toHaveLength(16)
+    await userEvent.click(screen.getByRole('button', { name: 'Show 4 more' }))
+    expect(screen.getAllByRole('listitem')).toHaveLength(20)
+  })
+
+  it('explains what Decoder Ring is on focus', async () => {
+    respond({
+      status: 'ok',
+      catalogLabel: 'CMS ARS 5.2',
+      controls: [control(2)],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    const about = await screen.findByRole('button', {
+      name: 'About Decoder Ring',
+    })
+    while (document.activeElement !== about) await userEvent.tab()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      /lookup tool that maps security controls/
+    )
+  })
+
+  it.each([
+    ['stale', "Decoder Ring isn't responding; showing the last copy."],
+    [
+      'unavailable',
+      "Decoder Ring isn't responding, so controls can't be shown.",
+    ],
+  ] as const)('explains a %s response', async (status, message) => {
+    respond({ status, controls: status === 'stale' ? [control(2)] : [] })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(await screen.findByText(message)).toBeInTheDocument()
+  })
+
+  it('keeps the loaded controls when a refetch fails', async () => {
+    respond({ status: 'ok', controls: [control(2)] })
+    const { queryClient } = renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(await chip('AC-02 Control 2')).toBeInTheDocument()
+
+    get.mockRejectedValue(new Error('Network Error'))
+    await queryClient.refetchQueries()
+    expect(
+      screen.getByRole('button', { name: 'AC-02 Control 2' })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/isn't responding/)).not.toBeInTheDocument()
+  })
+
+  it('reads a control missing its list fields as empty', async () => {
+    get.mockResolvedValue({
+      data: {
+        data: {
+          status: 'ok',
+          functions: {
+            7: {
+              controls: [{ controlNumber: 'AU-02', title: 'Event Logging' }],
+            },
+          },
+        },
+      },
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        systemProfile={{ level: 'High', hva: false }}
+      />
+    )
+    expect(
+      await screen.findByText(
+        'None of the mapped controls are required for this system.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("labels NIST's Privacy baseline instead of counting it as a kind of system", async () => {
+    respond({
+      status: 'ok',
+      controls: [control(1, ['Low', 'Moderate', 'High', 'Privacy'])],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+
+    await userEvent.click(await chip('AC-01 Control 1'))
+    expect(
+      screen.getByText('Required for Low, Moderate, High systems')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Privacy: required when the system processes PII')
+    ).toBeInTheDocument()
+  })
+
+  it('reads the whole questionnaire once, then shows each question from it', async () => {
+    get.mockResolvedValue({
+      data: {
+        data: {
+          status: 'ok',
+          functions: {
+            7: { controls: [control(1)] },
+            8: { controls: [control(2)] },
+          },
+        },
+      },
+    })
+    const { rerender } = renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7, 8]}
+        fismaSystemId={1}
+      />
+    )
+    expect(await chip('AC-01 Control 1')).toBeInTheDocument()
+
+    rerender(
+      <DecoderRingControls
+        functionId={8}
+        functionIds={[7, 8]}
+        fismaSystemId={1}
+      />
+    )
+    expect(await chip('AC-02 Control 2')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledWith(
+      '/fismasystems/1/controls?functionid=7&functionid=8',
+      expect.anything()
+    )
+  })
+
+  it('waits for the system before asking', async () => {
+    respond({ status: 'ok', controls: [control(1)] })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} />
+    )
+    await new Promise((r) => setTimeout(r, 50))
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('qualifies an If Applicable designation', async () => {
+    respond({
+      status: 'ok',
+      controls: [{ ...control(2), designation: 'KEY', ifApplicable: true }],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    await userEvent.click(await chip('AC-02 Control 2'))
+    expect(
+      screen.getByText('CISA: Key control, if applicable')
+    ).toBeInTheDocument()
+  })
+
+  it("doesn't call a control not required on what ZTMF doesn't record", async () => {
+    respond({
+      status: 'ok',
+      controls: [
+        control(1, ['HVA']),
+        control(2, ['Privacy']),
+        control(3, ['High']),
+      ],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        systemProfile={{ level: 'Low', hva: null }}
+      />
+    )
+    // HVA-only and Privacy-only stay listed; only the High control is set aside.
+    await userEvent.click(await chip('AC-01 Control 1'))
+    expect(
+      screen.getByText('Required if the system is an HVA')
+    ).toBeInTheDocument()
+    await userEvent.click(await chip('AC-02 Control 2'))
+    expect(
+      screen.queryByText('Not required for this system')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Show 1 not required for this system',
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("says when the system's catalog doesn't cover the function", async () => {
+    respond({
+      status: 'ok',
+      catalogLabel: 'NIST SP 800-53 Rev 5',
+      notInCatalog: true,
+      controls: [],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(
+      await screen.findByText(
+        "NIST SP 800-53 Rev 5 doesn't map this question's Zero Trust function."
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('says when nothing is mapped', async () => {
+    respond({ status: 'ok', controls: [] })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(
+      await screen.findByText('No controls are mapped to this question yet.')
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'decoder ring is not configured',
+      () => respond({ status: 'disabled', controls: [] }),
+    ],
+    [
+      'the user cannot read the system',
+      () =>
+        get.mockRejectedValue(
+          Object.assign(new Error('Forbidden'), {
+            isAxiosError: true,
+            response: { status: 403 },
+          })
+        ),
+    ],
+    [
+      'the API has no controls route',
+      () =>
+        get.mockRejectedValue(
+          Object.assign(new Error('Not Found'), {
+            isAxiosError: true,
+            response: { status: 404 },
+          })
+        ),
+    ],
+  ])('stays hidden when %s', async (_, arrange) => {
+    arrange()
+    const { container } = renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
+  })
+})

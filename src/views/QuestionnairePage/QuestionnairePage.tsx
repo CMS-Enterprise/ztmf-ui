@@ -47,7 +47,7 @@ import {
   type ConfirmSummaryEntry,
 } from './confirmState'
 import ConfirmSummaryDialog from './ConfirmSummaryDialog'
-import { resolveFipsBaseline } from './fipsBaseline'
+import { controlProfileFor, resolveFipsBaseline } from './fipsBaseline'
 import {
   buildInsightJustification,
   priorResponseFor,
@@ -448,6 +448,13 @@ export default function QuestionnarePage() {
         systemInfo,
         showCmsInsights ? currentInsight : undefined
       )
+  // The FIPS level and HVA flag the Decoder Ring controls are marked against.
+  const systemProfile = insightsPending
+    ? null
+    : controlProfileFor(
+        systemInfo,
+        showCmsInsights ? currentInsight : undefined
+      )
   const currentSuggestion = showCmsInsights
     ? buildInsightJustification(currentInsight)
     : undefined
@@ -488,6 +495,11 @@ export default function QuestionnarePage() {
   // historical rows are legitimately not_started forever. Read-only sessions
   // see the badges but never the Confirm button.
   const isOpenCall = !isPastDeadline
+  // Every question's function, for the controls card's one request.
+  const allFunctionIds = React.useMemo(
+    () => categories.flatMap((c) => c.steps.map((s) => s.function.functionid)),
+    [categories]
+  )
   const scoreByFunction = React.useMemo(
     () => buildScoreByFunction(questionScores),
     [questionScores]
@@ -1348,6 +1360,9 @@ export default function QuestionnarePage() {
           onFunctionClick={(fn) => {
             if (currentCategory) navigateToFunction(currentCategory.name, fn)
           }}
+          fismaSystemId={system}
+          functionIds={allFunctionIds}
+          systemProfile={systemProfile}
         />
       </Box>
       <ConfirmDialog
