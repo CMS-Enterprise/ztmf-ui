@@ -1273,13 +1273,7 @@ export default function QuestionnarePage() {
   // effect keys on the route state and re-runs).
   const handleDatacallPick = (dc: Datacall) => {
     if (dc.datacallid === datacallID) return
-    const dirty =
-      !isReadOnly &&
-      ((selectQuestionOption !== -1 &&
-        initQuestionChoice !== selectQuestionOption) ||
-        initNotes !== notes ||
-        priorReviewNeedsSave)
-    if (dirty) {
+    if (hasUnsavedEdits) {
       notify(
         'Save or discard your changes before switching data calls.',
         'warning',
