@@ -110,6 +110,7 @@ import Card from '@/components/ui/Card'
 import { useQuestionDraft } from './useQuestionDraft'
 import { useScoresReread } from './useScoresReread'
 import { usePriorReview } from './usePriorReview'
+import { useAnswerActions } from './useAnswerActions'
 import { deriveScoreSelection, shouldReseedAnswer } from './scoreSelection'
 import {
   toSlug,
@@ -603,52 +604,18 @@ export default function QuestionnarePage() {
   // where the card owns the explanation - a resolved review unblocks the
   // button, so nothing else would.
   const showCarryForwardHelper = showConfirmButton && !currentPriorResponse
-  const [confirming, setConfirming] = React.useState(false)
+  const actions = useAnswerActions({
+    system,
+    datacallID,
+    currentSavedScore,
+    priorReview,
+    draft: { clear: clearCurrentDraft },
+    scores: { reread: rereadQuestionScores },
+  })
+  const { confirmScoreById } = actions
   // The Complete-time summary dialog. null = closed.
   const [confirmSummary, setConfirmSummary] =
     React.useState<ConfirmSummary | null>(null)
-
-  // The explicit act behind "Confirm this answer is still accurate": flips
-  // the row's status to done via the confirm endpoint - the ordinary PUT
-  // cannot express agreement, its no-op guard (correctly) drops an unchanged
-  // body (#412/#413). Shared with saveResponse's resolved-review path.
-  const confirmScoreById = async (id: number): Promise<boolean> => {
-    try {
-      await axiosInstance.put(apiPaths.scores.confirm(id))
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scores.all })
-      notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
-      clearCurrentDraft()
-      priorReview.markSaved()
-      // Flip the badge immediately (role="status" announces the change);
-      // the refetch then brings the authoritative row, audit fields included.
-      if (system !== undefined) {
-        queryClient.setQueryData(
-          questionScoresQuery(datacallID, system).queryKey,
-          (rows) =>
-            rows?.map((row) =>
-              row.scoreid === id ? { ...row, status: 'done' as const } : row
-            )
-        )
-      }
-      rereadQuestionScores(system)
-      return true
-    } catch (error) {
-      if (isAuthHandled(error)) return false
-      console.error('Error confirming score:', error)
-      notify(ERROR_MESSAGES.tryAgain, 'error', { autoHideDuration: 2500 })
-      return false
-    }
-  }
-
-  const handleConfirmClick = async () => {
-    if (!currentSavedScore || confirming) return
-    setConfirming(true)
-    try {
-      await confirmScoreById(currentSavedScore.scoreid)
-    } finally {
-      setConfirming(false)
-    }
-  }
 
   // The third sibling of saveResponse and confirmScoreById. Reverts to the
   // value the head revision replaced, sending that revision's id so the server
@@ -1717,8 +1684,8 @@ export default function QuestionnarePage() {
               <CarryForwardStrip
                 state={currentCarryState}
                 showConfirm={showConfirmButton}
-                confirming={confirming}
-                onConfirm={handleConfirmClick}
+                confirming={actions.confirming}
+                onConfirm={actions.confirm}
                 showHelper={showCarryForwardHelper}
                 // Hidden while the form is dirty: undoing saved state under
                 // unsaved edits would discard them silently.
