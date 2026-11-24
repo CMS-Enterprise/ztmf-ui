@@ -84,9 +84,7 @@ import InsightsPanel from './InsightsPanel/InsightsPanel'
 import FipsBaselineStrip from './FipsBaselineStrip'
 import { resolveFipsBaseline } from './fipsBaseline'
 import QuestionRadioGroup from './QuestionRadioGroup'
-import JustificationField, {
-  type PriorReviewState,
-} from './JustificationField/JustificationField'
+import JustificationField from './JustificationField/JustificationField'
 import {
   buildInsightJustification,
   priorResponseFor,
@@ -111,6 +109,7 @@ import QuestionnaireProgress from './components/QuestionnaireProgress'
 import Card from '@/components/ui/Card'
 import { useQuestionDraft } from './useQuestionDraft'
 import { useScoresReread } from './useScoresReread'
+import { usePriorReview } from './usePriorReview'
 import { deriveScoreSelection, shouldReseedAnswer } from './scoreSelection'
 import {
   toSlug,
@@ -207,15 +206,6 @@ export default function QuestionnarePage() {
     lastSavedAt,
     setLastSavedAt,
   } = useScoresReread(datacallID)
-  // Review state for a carried-forward prior response, scoped to one
-  // system x data call x question x prior-text context. needsSave marks a
-  // resolved required review as an unsaved current-call action even when the
-  // resulting text is byte-for-byte identical to the seeded response.
-  const [priorReview, setPriorReview] = React.useState<{
-    contextId: string
-    state: PriorReviewState
-    needsSave: boolean
-  }>({ contextId: '', state: 'not-required', needsSave: false })
   // Stable ref so fetchOptions always reads the latest scores without enrolling
   // questionScores as a dep of the questionId effect. Stale-closure-safe because
   // the ref updates synchronously on every render before any effect runs.
@@ -532,45 +522,21 @@ export default function QuestionnarePage() {
     datacallID,
     currentDatabaseQuestionId ?? null,
   ])
-  const priorReviewContextId = JSON.stringify([
+  const priorReview = usePriorReview({
     justificationContextId,
-    currentPriorResponse?.text ?? null,
+    loadedResponseContextId,
+    loadingQuestion,
+    priorResponse: currentPriorResponse,
     isReadOnly,
-    // The review gate reads scores.status (see untouchedThisCycle below), so a
-    // status change is a context change. Without this the initializer
-    // short-circuits on an unchanged contextId and cannot re-arm: undo returns
-    // a row to not_started, but the blank-box + "Insert into response"
-    // presentation every other unconfirmed carried-forward answer gets would
-    // only reappear after navigating away and back (ztmf-misc#392). The saved
-    // row, not the selected radio, or every radio click would reset the review.
-    questionScores[initQuestionChoice]?.status ?? null,
-    // Moves when the re-seed lands, so an undo that restores only the notes
-    // re-runs the initializer against them rather than the edited text.
+    questionScores,
+    selectQuestionOption,
+    initQuestionChoice,
+    notes,
     initNotes,
-  ])
-  // A context that has not yet been evaluated is synchronously treated as
-  // initializing. This keeps the editor and Next button blocked during the
-  // render before the initializer effect runs.
-  const priorReviewState: PriorReviewState =
-    !currentPriorResponse || isReadOnly
-      ? 'not-required'
-      : loadedResponseContextId === justificationContextId &&
-          priorReview.contextId === priorReviewContextId
-        ? priorReview.state
-        : 'initializing'
-  const priorReviewNeedsSave =
-    priorReview.contextId === priorReviewContextId && priorReview.needsSave
-  const updatePriorReviewState = (state: PriorReviewState) => {
-    setPriorReview((current) => ({
-      contextId: priorReviewContextId,
-      state,
-      // Resolving a required review is an unsaved current-call action even if
-      // the resulting text is byte-for-byte identical to the seeded response.
-      needsSave:
-        (current.contextId === priorReviewContextId && current.needsSave) ||
-        priorReviewState === 'pending',
-    }))
-  }
+    draftStatus,
+  })
+  const priorReviewState = priorReview.state
+  const priorReviewNeedsSave = priorReview.needsSave
   unsavedRef.current = {
     selectQuestionOption,
     initQuestionChoice,
@@ -601,8 +567,7 @@ export default function QuestionnarePage() {
   // that also fold in priorReviewNeedsSave.
   const answerDirty =
     selectQuestionOption !== initQuestionChoice || notes !== initNotes
-  const priorReviewBlocked =
-    priorReviewState === 'pending' || priorReviewState === 'initializing'
+  const priorReviewBlocked = priorReview.blocked
   const showConfirmButton = canConfirmCarryForward({
     state: currentCarryState,
     dirty: answerDirty,
@@ -653,11 +618,7 @@ export default function QuestionnarePage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.scores.all })
       notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
       clearCurrentDraft()
-      setPriorReview((current) =>
-        current.contextId === priorReviewContextId
-          ? { ...current, needsSave: false }
-          : current
-      )
+      priorReview.markSaved()
       // Flip the badge immediately (role="status" announces the change);
       // the refetch then brings the authoritative row, audit fields included.
       if (system !== undefined) {
@@ -886,11 +847,7 @@ export default function QuestionnarePage() {
       notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
       setLastSavedAt(new Date())
       clearCurrentDraft()
-      setPriorReview((current) =>
-        current.contextId === priorReviewContextId
-          ? { ...current, needsSave: false }
-          : current
-      )
+      priorReview.markSaved()
       rereadQuestionScores(system)
     } catch (error) {
       if (isAuthHandled(error)) return
@@ -1255,53 +1212,6 @@ export default function QuestionnarePage() {
     setScoreId(sel.scoreid)
     setRadioKey((k) => k + 1)
   }, [questionScores, questionId, isDraftRestored])
-
-  // A score copied from the prior data call has no edit event for the current
-  // call. When its notes exactly match last_score_notes, keep that text as
-  // context rather than silently treating it as the current submitted answer.
-  // The context id makes this an initializer: accepting/dismissing cannot be
-  // reset by the resulting notes state change, but navigating to a new question
-  // can.
-  React.useEffect(() => {
-    if (loadingQuestion || loadedResponseContextId !== justificationContextId)
-      return
-    const currentScore =
-      selectQuestionOption >= 0
-        ? questionScores[selectQuestionOption]
-        : undefined
-    if (priorReview.contextId === priorReviewContextId) return
-
-    // "Untouched this cycle": prefer the persisted scores.status so this gate
-    // and the progress count cannot diverge; fall back to the older
-    // no-edit-event proxy for a backend that does not serve status yet.
-    const untouchedThisCycle = currentScore?.status
-      ? currentScore.status === 'not_started'
-      : !currentScore?.last_edited_at
-    const isUnreviewedCarryForward =
-      !isReadOnly &&
-      !!currentPriorResponse &&
-      !!currentScore &&
-      untouchedThisCycle &&
-      draftStatus !== 'restored' &&
-      notes.trim() === currentPriorResponse.text.trim()
-    setPriorReview({
-      contextId: priorReviewContextId,
-      state: isUnreviewedCarryForward ? 'pending' : 'not-required',
-      needsSave: false,
-    })
-  }, [
-    currentPriorResponse,
-    draftStatus,
-    isReadOnly,
-    loadingQuestion,
-    loadedResponseContextId,
-    notes,
-    priorReview.contextId,
-    priorReviewContextId,
-    justificationContextId,
-    questionScores,
-    selectQuestionOption,
-  ])
 
   // The URL carries the id; the breadcrumb shows the acronym people know the
   // system by, once it has resolved.
@@ -1764,7 +1674,7 @@ export default function QuestionnarePage() {
                   showInsightSuggestion={showCmsInsights}
                   viewedDatacall={datacall}
                   priorReviewState={priorReviewState}
-                  onPriorReview={updatePriorReviewState}
+                  onPriorReview={priorReview.update}
                   disabled={isReadOnly}
                   error={needsNotesUpdate}
                   helperText={
@@ -1852,10 +1762,7 @@ export default function QuestionnarePage() {
                   answerHistory.head ? answerHistory.openHistory : undefined
                 }
                 nextDisabled={
-                  needsNotesUpdate ||
-                  insightsPending ||
-                  priorReviewState === 'pending' ||
-                  priorReviewState === 'initializing'
+                  needsNotesUpdate || insightsPending || priorReview.blocked
                 }
                 onNext={handleNextClick}
                 nextLabel={isLastQuestion ? 'Complete' : 'Next question >'}
