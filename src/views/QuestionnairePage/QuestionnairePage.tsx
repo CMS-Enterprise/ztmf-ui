@@ -110,6 +110,7 @@ import SectionRail from './components/SectionRail'
 import QuestionnaireProgress from './components/QuestionnaireProgress'
 import Card from '@/components/ui/Card'
 import { useQuestionDraft } from './useQuestionDraft'
+import { useScoresReread } from './useScoresReread'
 import { deriveScoreSelection, shouldReseedAnswer } from './scoreSelection'
 import {
   toSlug,
@@ -201,11 +202,11 @@ export default function QuestionnarePage() {
   const [stepId, setStepId] = React.useState<number>(0)
   const [selectQuestionOption, setSelectQuestionOption] =
     React.useState<number>(-1)
-  // Local "last saved" timestamp used by the save indicator under the
-  // question card. Updated on every successful saveResponse() so the
-  // indicator reads "Saved just now / 2 min ago" without depending on the
-  // questionScores re-fetch round trip.
-  const [lastSavedAt, setLastSavedAt] = React.useState<Date | null>(null)
+  const {
+    reread: rereadQuestionScores,
+    lastSavedAt,
+    setLastSavedAt,
+  } = useScoresReread(datacallID)
   // Review state for a carried-forward prior response, scoped to one
   // system x data call x question x prior-text context. needsSave marks a
   // resolved required review as an unsaved current-call action even when the
@@ -240,33 +241,6 @@ export default function QuestionnarePage() {
   // strictly required for the selection to update, but it is retained as a clean
   // reset of the subtree when a re-seed changes the answer out of band.
   const [radioKey, setRadioKey] = React.useState(0)
-  // Rereads the answers from the server into the cache, which re-renders
-  // questionScores when the system and data call are the loaded ones. Also
-  // returns the fresh map, so a caller that must reason over the
-  // authoritative data in the same tick (the Complete summary) does not have
-  // to read a not-yet-rendered value. undefined on failure - callers fall
-  // back to what they already had.
-  const rereadQuestionScores = async (
-    systemId: number | string | undefined
-  ): Promise<QuestionScoreMap | undefined> => {
-    try {
-      const rows = await queryClient.fetchQuery({
-        ...questionScoresQuery(datacallID, Number(systemId)),
-        retry: false,
-      })
-      const hashTable = indexScoresByOption(rows)
-      // Seed the "last saved" indicator from the freshest score row so the
-      // header subtitle reads "last saved 2 min ago" on first paint instead
-      // of waiting for a save in this session.
-      const latest = latestEditedAt(rows)
-      if (latest) setLastSavedAt(latest)
-      return hashTable
-    } catch (error) {
-      if (isAuthHandled(error)) return undefined
-      console.error('Error fetching question scores:', error)
-      return undefined
-    }
-  }
   const handleChoiceChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSelectQuestionOption(Number(event.target.value))
     draft.markEdited()
@@ -1104,6 +1078,8 @@ export default function QuestionnarePage() {
     latestDeadline,
     datacalls,
     queryClient,
+    // A state setter from useScoresReread: stable, so it never re-runs this.
+    setLastSavedAt,
   ])
   React.useEffect(() => {
     if (questionId) {
