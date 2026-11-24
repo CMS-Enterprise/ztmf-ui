@@ -9,6 +9,12 @@ import {
   type QuestionScoreMap,
 } from '@/utils/questionScores'
 import type { QuestionScores } from '@/types'
+import { ANSWER_HISTORY_PANEL_ID } from './AnswerHistoryPanel'
+import {
+  classifyUndoError,
+  UNDO_CONFLICT_MESSAGE,
+  type useAnswerHistory,
+} from './useAnswerHistory'
 import {
   shouldPersistResponse,
   needsNotesUpdateForChoiceChange,
@@ -17,6 +23,8 @@ import {
 type UseAnswerActionsArgs = {
   system: number | undefined
   datacallID: number
+  // The functionid of the question on screen.
+  questionId: number | null
   // The saved row behind the question on screen, if it has one.
   currentSavedScore: QuestionScores | undefined
   // The answer as edited, and the values it was seeded with. scoreid is 0
@@ -36,6 +44,7 @@ type UseAnswerActionsArgs = {
     ) => Promise<QuestionScoreMap | undefined>
     setLastSavedAt: (at: Date) => void
   }
+  answerHistory: ReturnType<typeof useAnswerHistory>
 }
 
 /**
@@ -48,16 +57,19 @@ type UseAnswerActionsArgs = {
  * @returns `confirm` for the "Confirm this answer is still accurate" button,
  *   with `confirming` while it runs; and `saveResponse`, which writes the
  *   answer when it changed, or confirms it when only a required prior-response
- *   review was resolved.
+ *   review was resolved; and `undo`, which reverts the answer to the value its
+ *   latest revision replaced.
  */
 export function useAnswerActions({
   system,
   datacallID,
+  questionId,
   currentSavedScore,
   answer,
   priorReview,
   draft,
   scores,
+  answerHistory,
 }: UseAnswerActionsArgs) {
   const queryClient = useQueryClient()
   const {
@@ -183,5 +195,82 @@ export function useAnswerActions({
     }
   }
 
-  return { confirming, confirm, saveResponse }
+  // The third sibling of saveResponse and confirmScoreById. Reverts to the
+  // value the head revision replaced, sending that revision's id so the server
+  // refuses rather than silently reverting a change this session never saw.
+  const undoInFlight = React.useRef(false)
+  // questionId, not scoreid: scoreid only moves once the next question loads.
+  // The cycle is kept apart so a reload of its scores can tell whether it is
+  // still the one on screen.
+  const undoContextRef = React.useRef({ cycle: '', question: '' })
+  React.useLayoutEffect(() => {
+    undoContextRef.current = {
+      cycle: `${system}:${datacallID}`,
+      question: String(questionId),
+    }
+  }, [system, datacallID, questionId])
+  const historyOpenRef = React.useRef(false)
+  React.useLayoutEffect(() => {
+    historyOpenRef.current = answerHistory.open
+  }, [answerHistory.open])
+  const undo = async (revisionid: number) => {
+    // isPending lags the click by a render; a double-click would otherwise
+    // send the same token twice and report its own undo as a conflict.
+    if (undoInFlight.current) return
+    undoInFlight.current = true
+    const { cycle, question } = undoContextRef.current
+    const sameCycle = () => undoContextRef.current.cycle === cycle
+    const movedOn = () =>
+      !sameCycle() || undoContextRef.current.question !== question
+    // The Undo button can unmount when history refetches; keep focus off
+    // <body>. Skipped if the user has since moved to another question. The
+    // drawer's state is read now, since it may have opened or closed since.
+    const refocus = () => {
+      if (movedOn()) return
+      document
+        .getElementById(
+          historyOpenRef.current
+            ? ANSWER_HISTORY_PANEL_ID
+            : 'view-answer-history'
+        )
+        ?.focus()
+    }
+    try {
+      await answerHistory.undo.mutateAsync({ scoreid, revisionid })
+      notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
+      // The draft state now belongs to whichever question is on screen.
+      if (movedOn()) return
+      draft.clear()
+      refocus()
+    } catch (error) {
+      const outcome = classifyUndoError(error)
+      // The hook has already refetched the undone row's history, which drops
+      // a stale button. A warning about it is skipped once the user has moved
+      // on, since it would read as being about the question on screen.
+      if (outcome.kind === 'handled') {
+        // A past-deadline 403 lands here.
+        refocus()
+        return
+      }
+      if (outcome.kind === 'conflict' || outcome.kind === 'refused') {
+        // Someone else wrote the answer, or it drifted, so the one on screen
+        // may be stale too.
+        if (sameCycle()) scores.reread(system)
+        if (movedOn()) return
+        if (outcome.kind === 'conflict') {
+          notify(UNDO_CONFLICT_MESSAGE, 'warning', { autoHideDuration: 4000 })
+        } else {
+          notify(outcome.message, 'warning', { autoHideDuration: 6000 })
+        }
+        refocus()
+        return
+      }
+      notify(outcome.message, 'error', { autoHideDuration: 2500 })
+      refocus()
+    } finally {
+      undoInFlight.current = false
+    }
+  }
+
+  return { confirming, confirm, saveResponse, undo }
 }

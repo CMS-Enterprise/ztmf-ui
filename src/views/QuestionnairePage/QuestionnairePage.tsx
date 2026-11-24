@@ -21,7 +21,6 @@ import { apiPaths } from '@/api/keys'
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom'
 import {
   ERROR_MESSAGES,
-  STATUS_MESSAGES,
   MAX_QUESTIONNAIRE_NOTES_LENGTH,
   CONFIRMATION_MESSAGE_QUESTION,
   NOTES_UPDATE_REQUIRED_MSG,
@@ -60,16 +59,9 @@ import DraftStatusAlert from './components/DraftStatusAlert'
 import QuestionNavFooter from './components/QuestionNavFooter'
 import { useContextProp } from '../Title/Context'
 import { isAdmin, isReadOnlyAdmin, hasSystemAccess } from '@/utils/userRoles'
-import AnswerHistoryPanel, {
-  ANSWER_HISTORY_PANEL_ID,
-  UndoAnswerButton,
-} from './AnswerHistoryPanel'
+import AnswerHistoryPanel, { UndoAnswerButton } from './AnswerHistoryPanel'
 import { canUndoAnswer, undoPreview } from './undoState'
-import {
-  useAnswerHistory,
-  classifyUndoError,
-  UNDO_CONFLICT_MESSAGE,
-} from './useAnswerHistory'
+import { useAnswerHistory } from './useAnswerHistory'
 import {
   carryForwardState,
   isQuestionComplete,
@@ -607,6 +599,7 @@ export default function QuestionnarePage() {
   const actions = useAnswerActions({
     system,
     datacallID,
+    questionId,
     currentSavedScore,
     answer: {
       selectQuestionOption,
@@ -618,88 +611,12 @@ export default function QuestionnarePage() {
     priorReview,
     draft: { clear: clearCurrentDraft },
     scores: { reread: rereadQuestionScores, setLastSavedAt },
+    answerHistory,
   })
   const { saveResponse } = actions
   // The Complete-time summary dialog. null = closed.
   const [confirmSummary, setConfirmSummary] =
     React.useState<ConfirmSummary | null>(null)
-
-  // The third sibling of saveResponse and confirmScoreById. Reverts to the
-  // value the head revision replaced, sending that revision's id so the server
-  // refuses rather than silently reverting a change this session never saw.
-  const undoInFlight = React.useRef(false)
-  // questionId, not scoreid: scoreid only moves once the next question loads.
-  // The cycle is kept apart so a reload of its scores can tell whether it is
-  // still the one on screen.
-  const undoContextRef = React.useRef({ cycle: '', question: '' })
-  React.useLayoutEffect(() => {
-    undoContextRef.current = {
-      cycle: `${system}:${datacallID}`,
-      question: String(questionId),
-    }
-  }, [system, datacallID, questionId])
-  const historyOpenRef = React.useRef(false)
-  React.useLayoutEffect(() => {
-    historyOpenRef.current = answerHistory.open
-  }, [answerHistory.open])
-  const handleUndoClick = async (revisionid: number) => {
-    // isPending lags the click by a render; a double-click would otherwise
-    // send the same token twice and report its own undo as a conflict.
-    if (undoInFlight.current) return
-    undoInFlight.current = true
-    const { cycle, question } = undoContextRef.current
-    const sameCycle = () => undoContextRef.current.cycle === cycle
-    const movedOn = () =>
-      !sameCycle() || undoContextRef.current.question !== question
-    // The Undo button can unmount when history refetches; keep focus off
-    // <body>. Skipped if the user has since moved to another question. The
-    // drawer's state is read now, since it may have opened or closed since.
-    const refocus = () => {
-      if (movedOn()) return
-      document
-        .getElementById(
-          historyOpenRef.current
-            ? ANSWER_HISTORY_PANEL_ID
-            : 'view-answer-history'
-        )
-        ?.focus()
-    }
-    try {
-      await answerHistory.undo.mutateAsync({ scoreid, revisionid })
-      notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
-      // The draft state now belongs to whichever question is on screen.
-      if (movedOn()) return
-      clearCurrentDraft()
-      refocus()
-    } catch (error) {
-      const outcome = classifyUndoError(error)
-      // The hook has already refetched the undone row's history, which drops
-      // a stale button. A warning about it is skipped once the user has moved
-      // on, since it would read as being about the question on screen.
-      if (outcome.kind === 'handled') {
-        // A past-deadline 403 lands here.
-        refocus()
-        return
-      }
-      if (outcome.kind === 'conflict' || outcome.kind === 'refused') {
-        // Someone else wrote the answer, or it drifted, so the one on screen
-        // may be stale too.
-        if (sameCycle()) rereadQuestionScores(system)
-        if (movedOn()) return
-        if (outcome.kind === 'conflict') {
-          notify(UNDO_CONFLICT_MESSAGE, 'warning', { autoHideDuration: 4000 })
-        } else {
-          notify(outcome.message, 'warning', { autoHideDuration: 6000 })
-        }
-        refocus()
-        return
-      }
-      notify(outcome.message, 'error', { autoHideDuration: 2500 })
-      refocus()
-    } finally {
-      undoInFlight.current = false
-    }
-  }
 
   // Complete on the open call: save the current question as Next always has,
   // then show one end-of-questionnaire summary instead of silently looping
@@ -1630,7 +1547,7 @@ export default function QuestionnarePage() {
                     <UndoAnswerButton
                       head={answerHistory.head}
                       disabled={answerHistory.undo.isPending}
-                      onUndo={handleUndoClick}
+                      onUndo={actions.undo}
                       preview={undoPreview({
                         restoresOptionName: undoTarget?.prev?.optionname,
                         restoresNotes: !!undoTarget?.prev?.notes,
@@ -1648,7 +1565,7 @@ export default function QuestionnarePage() {
                 isPending={answerHistory.history.isPending}
                 isError={answerHistory.history.isError}
                 isUndoing={answerHistory.undo.isPending}
-                onUndo={handleUndoClick}
+                onUndo={actions.undo}
                 canUndo={showUndoButton}
               />
               <QuestionNavFooter
