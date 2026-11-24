@@ -90,3 +90,23 @@ export function nextLevelControls(
       .map((c) => c.controlNumber)
   )
 }
+
+/**
+ * Decoder Ring's export of exactly these controls, as its file (xlsx) or its
+ * export page with them picked, to choose the format and what goes in.
+ * enhancements=without keeps a picked base control from bringing all of its
+ * enhancements along.
+ */
+export function exportUrls(
+  publicUrl: string,
+  controls: QuestionControl[]
+): { file: string; page: string } {
+  const params = new URLSearchParams({
+    pick: controls.map((c) => c.controlNumber).join(','),
+    enhancements: 'without',
+  })
+  return {
+    file: `${publicUrl}/api/export?${params}&format=xlsx`,
+    page: `${publicUrl}/export?${params}`,
+  }
+}

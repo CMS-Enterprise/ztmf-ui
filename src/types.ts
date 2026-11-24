@@ -765,6 +765,8 @@ export type QuestionControls = {
   status: 'ok' | 'stale' | 'unavailable' | 'disabled'
   catalogKey?: string
   catalogLabel?: string
+  /** The catalog's Decoder Ring as browsers reach it; absent when there's nothing to show. */
+  publicUrl?: string
   /** Linked to ZTMM functions this catalog doesn't cover (e.g. NIST has no Governance). */
   notInCatalog?: boolean
   controls: QuestionControl[]
@@ -778,6 +780,7 @@ export type SystemControls = {
   status: QuestionControls['status']
   catalogKey?: string
   catalogLabel?: string
+  publicUrl?: string
   functions: Record<
     string,
     { notInCatalog?: boolean; controls: QuestionControl[] }

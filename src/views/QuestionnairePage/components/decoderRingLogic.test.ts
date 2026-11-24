@@ -1,4 +1,4 @@
-import { nextLevelControls } from './decoderRingLogic'
+import { exportUrls, nextLevelControls } from './decoderRingLogic'
 
 const control = (
   n: string,
@@ -55,5 +55,25 @@ describe('nextLevelControls', () => {
   })
   it('is empty without a FIPS level', () => {
     expect(nextLevelControls(controls, null, 1).size).toBe(0)
+  })
+})
+
+describe('exportUrls', () => {
+  it('picks exactly these controls, without bringing enhancements along', () => {
+    const { file, page } = exportUrls('http://dr.test', [
+      control('AC-02', []),
+      control('AC-02(01)', []),
+    ])
+    const fileUrl = new URL(file)
+    expect(fileUrl.origin + fileUrl.pathname).toBe('http://dr.test/api/export')
+    expect(fileUrl.searchParams.get('pick')).toBe('AC-02,AC-02(01)')
+    expect(fileUrl.searchParams.get('enhancements')).toBe('without')
+    expect(fileUrl.searchParams.get('format')).toBe('xlsx')
+
+    const pageUrl = new URL(page)
+    expect(pageUrl.origin + pageUrl.pathname).toBe('http://dr.test/export')
+    expect(pageUrl.searchParams.get('pick')).toBe('AC-02,AC-02(01)')
+    expect(pageUrl.searchParams.get('enhancements')).toBe('without')
+    expect(pageUrl.searchParams.has('format')).toBe(false)
   })
 })

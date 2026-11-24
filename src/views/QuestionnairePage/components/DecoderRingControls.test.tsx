@@ -36,6 +36,10 @@ const control = (n: number, baselines = ['Low', 'Moderate']) => ({
 })
 
 const chip = (name: string | RegExp) => screen.findByRole('button', { name })
+const openExport = async () =>
+  userEvent.click(
+    await screen.findByRole('button', { name: 'Export controls' })
+  )
 
 describe('DecoderRingControls', () => {
   beforeEach(() => {
@@ -466,5 +470,147 @@ describe('DecoderRingControls', () => {
     )
     await waitFor(() => expect(get).toHaveBeenCalled())
     await waitFor(() => expect(container).toBeEmptyDOMElement())
+  })
+
+  it('exports the listed controls from Decoder Ring, following the toggle', async () => {
+    respond({
+      status: 'ok',
+      publicUrl: 'http://dr.test',
+      controls: [control(1, ['Low']), control(3, ['High'])],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        systemProfile={{ level: 'Low', hva: false }}
+      />
+    )
+
+    await openExport()
+    const download = screen.getByRole('menuitem', {
+      name: 'Download 1 control (.xlsx)',
+    })
+    expect(
+      new URL(download.getAttribute('href')!).searchParams.get('pick')
+    ).toBe('AC-01')
+    expect(
+      screen.getByRole('menuitem', {
+        name: 'More options in Decoder Ring (opens in a new tab)',
+      })
+    ).toHaveAttribute(
+      'href',
+      'http://dr.test/export?pick=AC-01&enhancements=without'
+    )
+
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Show 1 not required for this system',
+      })
+    )
+    await openExport()
+    const all = screen.getByRole('menuitem', {
+      name: 'Download 2 controls (.xlsx)',
+    })
+    expect(new URL(all.getAttribute('href')!).searchParams.get('pick')).toBe(
+      'AC-01,AC-03'
+    )
+  })
+
+  it('offers no export without the flag or a Decoder Ring to send to', async () => {
+    respond({ status: 'ok', controls: [control(1)] })
+    const { unmount } = renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(await chip('AC-01 Control 1')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Export controls' })
+    ).not.toBeInTheDocument()
+    unmount()
+
+    CONFIG.DECODER_RING_LINKS_ENABLED = false
+    respond({
+      status: 'ok',
+      publicUrl: 'http://dr.test',
+      controls: [control(1)],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(await chip('AC-01 Control 1')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Export controls' })
+    ).not.toBeInTheDocument()
+  })
+
+  it("offers no export while Decoder Ring isn't responding", async () => {
+    respond({
+      status: 'stale',
+      publicUrl: 'http://dr.test',
+      controls: [control(1)],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(
+      await screen.findByText(
+        "Decoder Ring isn't responding; showing the last copy."
+      )
+    ).toBeInTheDocument()
+    expect(await chip('AC-01 Control 1')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Export controls' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('hides the not-required controls again on the next question', async () => {
+    const controls = [control(1, ['Low']), control(3, ['High'])]
+    get.mockResolvedValue({
+      data: {
+        data: {
+          status: 'ok',
+          publicUrl: 'http://dr.test',
+          functions: { 7: { controls }, 8: { controls } },
+        },
+      },
+    })
+    const profile = { level: 'Low', hva: false } as const
+    const { rerender } = renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7, 8]}
+        fismaSystemId={1}
+        systemProfile={profile}
+      />
+    )
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'Show 1 not required for this system',
+      })
+    )
+    await openExport()
+    expect(
+      screen.getByRole('menuitem', { name: /^Download 2 controls/ })
+    ).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
+    rerender(
+      <DecoderRingControls
+        functionId={8}
+        functionIds={[7, 8]}
+        fismaSystemId={1}
+        systemProfile={profile}
+      />
+    )
+    expect(
+      await screen.findByRole('button', {
+        name: 'Show 1 not required for this system',
+      })
+    ).toBeInTheDocument()
+    await openExport()
+    expect(
+      screen.getByRole('menuitem', { name: /^Download 1 control/ })
+    ).toBeInTheDocument()
   })
 })

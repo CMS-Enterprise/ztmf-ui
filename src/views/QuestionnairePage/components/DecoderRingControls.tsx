@@ -3,9 +3,12 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Link from '@mui/material/Link'
+import Menu from '@mui/material/Menu'
+import MenuItem from '@mui/material/MenuItem'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { colors, fonts } from '@/theme/tokens'
 import Card from '@/components/ui/Card'
@@ -16,6 +19,7 @@ import { requirementFor, type SystemControlProfile } from '../fipsBaseline'
 import {
   controlsStatusNote,
   DECODER_RING_ABOUT,
+  exportUrls,
   neededControls,
   PRIVACY,
   SUPPLEMENTAL,
@@ -55,6 +59,8 @@ export default function DecoderRingControls({
     fismaSystemId,
     functionIds
   )
+  // Per question: moving to the next one hides the not-required controls again.
+  const [showAllFor, setShowAllFor] = useState<number>()
 
   if (functionId === undefined || isPending || system?.status === 'disabled')
     return null
@@ -64,10 +70,18 @@ export default function DecoderRingControls({
     status: system.status,
     catalogKey: system.catalogKey,
     catalogLabel: system.catalogLabel,
+    publicUrl: system.publicUrl,
     notInCatalog: fc?.notInCatalog,
     controls: fc?.controls ?? [],
   }
   const status = controlsStatusNote(data)
+  const showAll = showAllFor === functionId
+  const listed =
+    status === null
+      ? showAll
+        ? data!.controls
+        : neededControls(data!.controls, systemProfile)
+      : []
   return (
     <Card
       sx={{ p: 2 }}
@@ -76,13 +90,32 @@ export default function DecoderRingControls({
       aria-labelledby="related-controls-title"
     >
       <Box sx={{ mb: 1 }}>
-        <Typography
-          component="h2"
-          id="related-controls-title"
-          sx={{ fontSize: 13, fontWeight: 700, color: colors.ink }}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+          }}
         >
-          Related controls
-        </Typography>
+          <Typography
+            component="h2"
+            id="related-controls-title"
+            sx={{ fontSize: 13, fontWeight: 700, color: colors.ink }}
+          >
+            Related controls
+          </Typography>
+          {/* Stale means Decoder Ring isn't answering, so its export wouldn't either. */}
+          {CONFIG.DECODER_RING_LINKS_ENABLED &&
+            data?.status === 'ok' &&
+            data.publicUrl &&
+            listed.length > 0 && (
+              <ExportMenu
+                exportUrls={exportUrls(data.publicUrl, listed)}
+                count={listed.length}
+              />
+            )}
+        </Box>
         {data?.catalogLabel && (
           <DecoderRingSource catalogLabel={data.catalogLabel} />
         )}
@@ -103,6 +136,10 @@ export default function DecoderRingControls({
             idPrefix="related-controls"
             controls={data!.controls}
             systemProfile={systemProfile}
+            showAll={showAll}
+            onShowAllChange={(all) =>
+              setShowAllFor(all ? functionId : undefined)
+            }
           />
         </>
       )}
@@ -120,7 +157,10 @@ export default function DecoderRingControls({
  * @param {SystemControlProfile | null} props.systemProfile - The system's FIPS
  * level and HVA flag; controls it does not need are set aside. Null when unknown.
  * @param {ReadonlySet<string>} props.nextLevel - Control numbers tagged for a
- * maturity the system has yet to reach on this question; shown in gold.
+ * maturity the system has yet to reach on this question; shown filled.
+ * @param {boolean} props.showAll - Whether the controls the system does not
+ * need are listed too; held by the caller when it acts on the same list.
+ * @param {Function} props.onShowAllChange - Called with the toggle's new value.
  * @returns {JSX.Element} The chips and the picked control's details.
  */
 export function ControlChips({
@@ -128,15 +168,21 @@ export function ControlChips({
   controls,
   systemProfile,
   nextLevel,
+  showAll: heldShowAll,
+  onShowAllChange,
 }: {
   idPrefix: string
   controls: QuestionControl[]
   systemProfile: SystemControlProfile | null
   nextLevel?: ReadonlySet<string>
+  showAll?: boolean
+  onShowAllChange?: (showAll: boolean) => void
 }) {
   const [picked, setPicked] = useState<string>()
   const [expanded, setExpanded] = useState(false)
-  const [showAll, setShowAll] = useState(false)
+  const [ownShowAll, setOwnShowAll] = useState(false)
+  const showAll = heldShowAll ?? ownShowAll
+  const setShowAll = onShowAllChange ?? setOwnShowAll
   const detailId = `${idPrefix}-detail`
 
   const needed = neededControls(controls, systemProfile)
@@ -202,7 +248,7 @@ export function ControlChips({
             id={`${idPrefix}-not-required`}
             size="small"
             aria-expanded={showAll}
-            onClick={() => setShowAll((s) => !s)}
+            onClick={() => setShowAll(!showAll)}
             sx={{ px: 0, textTransform: 'none' }}
           >
             {showAll
@@ -305,6 +351,87 @@ function ControlChip({
   )
 }
 
+/**
+ * Decoder Ring's export of the listed controls, behind one quiet icon: the file
+ * itself, or its export page to choose the format and what goes in.
+ */
+function ExportMenu({
+  exportUrls: { file, page },
+  count,
+}: {
+  exportUrls: { file: string; page: string }
+  count: number
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const close = () => setAnchor(null)
+  const open = anchor !== null
+  // The items are links, which the design system rings on any focus: ring them
+  // as the chips are, and only for the keyboard.
+  const itemSx = {
+    fontSize: 13,
+    '&:focus:not(:focus-visible)': { outline: 'none' },
+    '&.Mui-focusVisible, &:focus-visible': {
+      outline: `2px solid ${colors.primary}`,
+      outlineOffset: -2,
+    },
+  }
+  return (
+    <>
+      <Tooltip title="Export controls" placement="top" arrow>
+        <IconButton
+          id="related-controls-export"
+          size="small"
+          aria-label="Export controls"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? 'related-controls-export-menu' : undefined}
+          onClick={(e) => setAnchor(e.currentTarget)}
+          sx={{
+            my: -0.5,
+            mr: -0.75,
+            color: open ? colors.primary : colors.neutral500,
+            '&:hover, &:focus-visible': { color: colors.primary },
+          }}
+        >
+          <FileDownloadOutlinedIcon sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Tooltip>
+      <Menu
+        id="related-controls-export-menu"
+        anchorEl={anchor}
+        open={open}
+        onClose={close}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        MenuListProps={{ 'aria-labelledby': 'related-controls-export' }}
+      >
+        <MenuItem
+          component="a"
+          href={file}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={close}
+          sx={itemSx}
+        >
+          {`Download ${count} ${count === 1 ? 'control' : 'controls'} (.xlsx)`}
+        </MenuItem>
+        <MenuItem
+          component="a"
+          href={page}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="More options in Decoder Ring (opens in a new tab)"
+          onClick={close}
+          sx={{ ...itemSx, gap: 0.75 }}
+        >
+          More options in Decoder Ring
+          <OpenInNewIcon sx={{ fontSize: 14, color: colors.neutral500 }} />
+        </MenuItem>
+      </Menu>
+    </>
+  )
+}
+
 /** A muted line of supporting text. */
 function Note({ children }: { children: string }) {
   return (
@@ -318,21 +445,26 @@ function Note({ children }: { children: string }) {
 
 /** The catalog line, with what Decoder Ring is a focus or hover away. */
 export function DecoderRingSource({ catalogLabel }: { catalogLabel: string }) {
+  // The icon runs on with the text, so it wraps with it rather than holding the
+  // card's right edge.
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
-      <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
-        {`${catalogLabel}, from Decoder Ring`}
-      </Typography>
+    <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
+      {`${catalogLabel}, from Decoder Ring`}
       <Tooltip title={DECODER_RING_ABOUT} placement="top" arrow describeChild>
         <IconButton
           size="small"
           aria-label="About Decoder Ring"
-          sx={{ p: 0.25, color: colors.neutral500 }}
+          sx={{
+            p: 0.25,
+            ml: 0.25,
+            color: colors.neutral500,
+            verticalAlign: 'middle',
+          }}
         >
           <InfoOutlinedIcon sx={{ fontSize: 15 }} />
         </IconButton>
       </Tooltip>
-    </Box>
+    </Typography>
   )
 }
 
