@@ -17,7 +17,7 @@ import {
 } from '@/types'
 import { Container } from '@mui/system'
 import axiosInstance from '@/axiosConfig'
-import { apiPaths, queryKeys } from '@/api/keys'
+import { apiPaths } from '@/api/keys'
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom'
 import {
   ERROR_MESSAGES,
@@ -608,11 +608,18 @@ export default function QuestionnarePage() {
     system,
     datacallID,
     currentSavedScore,
+    answer: {
+      selectQuestionOption,
+      initQuestionChoice,
+      notes,
+      initNotes,
+      scoreid,
+    },
     priorReview,
     draft: { clear: clearCurrentDraft },
-    scores: { reread: rereadQuestionScores },
+    scores: { reread: rereadQuestionScores, setLastSavedAt },
   })
-  const { confirmScoreById } = actions
+  const { saveResponse } = actions
   // The Complete-time summary dialog. null = closed.
   const [confirmSummary, setConfirmSummary] =
     React.useState<ConfirmSummary | null>(null)
@@ -749,78 +756,6 @@ export default function QuestionnarePage() {
     if (entry.functionid === questionId) return
     showQuestionInUrl(entry.functionid)
     handleListItemClick(entry.functionid)
-  }
-
-  const saveResponse = async () => {
-    // Resolving a required carried-forward review is itself a current-call
-    // action, even when the final text is byte-for-byte identical to the
-    // seeded notes. Persist it so the audit trail records the affirmative
-    // review.
-    const resolvedPriorReview =
-      priorReviewNeedsSave && selectQuestionOption >= 0
-    if (
-      !shouldPersistResponse({
-        selectQuestionOption,
-        initQuestionChoice,
-        notes,
-        initNotes,
-      })
-    ) {
-      // Nothing changed on the answer fields. A resolved required review is
-      // still an affirmative act that must land - the ordinary PUT's no-op
-      // guard would silently drop an identical body, so route it through the
-      // confirm endpoint.
-      if (resolvedPriorReview && scoreid) {
-        await confirmScoreById(scoreid)
-        return
-      }
-      clearCurrentDraft()
-      return
-    }
-    // Backstop: the Next button is disabled when this fires, but a future
-    // save trigger (autosave, dedicated Save, route-leave hook) would
-    // reach saveResponse without knowing about the rule. Cheap insurance.
-    if (
-      needsNotesUpdateForChoiceChange({
-        selectQuestionOption,
-        initQuestionChoice,
-        notes,
-        initNotes,
-      })
-    ) {
-      return
-    }
-    try {
-      if (scoreid) {
-        await axiosInstance.put(apiPaths.scores.detail(scoreid), {
-          fismasystemid: system,
-          notes: notes,
-          functionoptionid: selectQuestionOption,
-          datacallid: datacallID,
-          // The user is editing the note, so it is no longer an AI summary.
-          // The dirty-check above skips this PUT when content is unchanged,
-          // so an identical "edit" correctly keeps the badge.
-          notes_is_ai_summary: false,
-        })
-      } else {
-        await axiosInstance.post(apiPaths.scores.root, {
-          fismasystemid: system,
-          notes: notes,
-          functionoptionid: selectQuestionOption,
-          datacallid: datacallID,
-        })
-      }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scores.all })
-      notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
-      setLastSavedAt(new Date())
-      clearCurrentDraft()
-      priorReview.markSaved()
-      rereadQuestionScores(system)
-    } catch (error) {
-      if (isAuthHandled(error)) return
-      console.error('Error saving score:', error)
-      notify(ERROR_MESSAGES.tryAgain, 'error', { autoHideDuration: 2500 })
-    }
   }
 
   React.useEffect(() => {
