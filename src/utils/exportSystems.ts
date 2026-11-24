@@ -1,3 +1,4 @@
+import type { AxiosResponse } from 'axios'
 import axiosInstance from '@/axiosConfig'
 import { apiPaths } from '@/api/keys'
 
@@ -32,6 +33,14 @@ export async function exportSystemAnswers(
   const response = await axiosInstance.get(buildExportUrl(datacallId, fsids), {
     responseType: 'blob',
   })
+  saveDownload(response)
+}
+
+/**
+ * Saves a blob response as a file, named by its content-disposition header.
+ * @param {AxiosResponse} response - A response requested as a blob.
+ */
+export function saveDownload(response: AxiosResponse): void {
   const [, filename] =
     response.headers['content-disposition'].split('filename=')
   const contentType = response.headers['content-type']

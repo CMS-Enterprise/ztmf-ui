@@ -6,6 +6,11 @@ import TableCell from '@mui/material/TableCell'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
+import IconButton from '@mui/material/IconButton'
+import Tooltip from '@mui/material/Tooltip'
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
+import { isAxiosError } from 'axios'
 import Typography from '@mui/material/Typography'
 import { colors } from '@/theme/tokens'
 import type { ScoreTier } from '@/types'
@@ -15,7 +20,12 @@ import FilterAutocomplete from './components/FilterAutocomplete'
 import BreakdownHeadCell from './components/BreakdownHeadCell'
 import { breakdownCellSx } from './components/breakdownCellSx'
 import { useQuestionBreakdown } from './useQuestionBreakdown'
-import { useSystemControls } from '@/utils/functionControls'
+import {
+  exportSystemControls,
+  useSystemControls,
+} from '@/utils/functionControls'
+import { isAuthHandled, notify } from '@/utils/notify'
+import { ERROR_MESSAGES } from '@/constants'
 import type { SystemControls } from '@/types'
 import {
   maturityTargetFor,
@@ -116,7 +126,14 @@ export default function QuestionBreakdown({
             <ControlsLegend controls={controls} systemProfile={systemProfile} />
           )}
         </Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {/* The export is built from Decoder Ring, so only while it answers. */}
+          {controls?.status === 'ok' && (
+            <ExportControlsButton
+              fismasystemid={fismasystemid}
+              datacallid={datacallid}
+            />
+          )}
           <FilterAutocomplete
             options={pillarOptions}
             value={pillarFilter}
@@ -226,12 +243,29 @@ export default function QuestionBreakdown({
                         id={`controls-${r.functionid}`}
                         sx={{ ...breakdownCellSx, bgcolor: colors.surfaceAlt }}
                       >
-                        <ControlChips
-                          idPrefix={`controls-${r.functionid}`}
-                          controls={fc.controls}
-                          systemProfile={systemProfile}
-                          nextLevel={next}
-                        />
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: 1,
+                          }}
+                        >
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <ControlChips
+                              idPrefix={`controls-${r.functionid}`}
+                              controls={fc.controls}
+                              systemProfile={systemProfile}
+                              nextLevel={next}
+                            />
+                          </Box>
+                          {controls?.status === 'ok' && (
+                            <ExportControlsButton
+                              fismasystemid={fismasystemid}
+                              datacallid={datacallid}
+                              functionid={r.functionid}
+                            />
+                          )}
+                        </Box>
                       </TableCell>
                     </TableRow>
                   )}
@@ -251,7 +285,68 @@ const TARGET_LABEL: Record<number, string> = {
   4: 'Optimal',
 }
 
-/** The column's catalog and what gold means, under the card title. */
+/**
+ * Downloads every question's controls, with the next-level ones filled, or one
+ * question's given its function. All questions, whatever the filters: the
+ * workbook has filters of its own.
+ */
+function ExportControlsButton({
+  fismasystemid,
+  datacallid,
+  functionid,
+}: {
+  fismasystemid: number
+  datacallid: number
+  functionid?: number
+}) {
+  const [exporting, setExporting] = useState(false)
+  const label =
+    functionid === undefined
+      ? 'Export controls (.xlsx)'
+      : "Export this question's controls (.xlsx)"
+  const handleExport = async () => {
+    setExporting(true)
+    try {
+      await exportSystemControls(fismasystemid, datacallid, functionid)
+    } catch (error) {
+      if (!isAuthHandled(error)) {
+        notify(
+          isAxiosError(error) && error.response?.status === 503
+            ? "Decoder Ring isn't responding, so the controls can't be exported. Try again shortly."
+            : ERROR_MESSAGES.tryAgain,
+          'warning',
+          { autoHideDuration: 4000 }
+        )
+      }
+    } finally {
+      setExporting(false)
+    }
+  }
+  return (
+    <Tooltip title={label} placement="top" arrow>
+      <span>
+        <IconButton
+          size="small"
+          aria-label={`${label}, with the next level highlighted`}
+          onClick={handleExport}
+          disabled={exporting}
+          sx={{
+            color: colors.neutral500,
+            '&:hover, &:focus-visible': { color: colors.primary },
+          }}
+        >
+          {exporting ? (
+            <CircularProgress size={18} aria-label="Exporting" />
+          ) : (
+            <FileDownloadOutlinedIcon sx={{ fontSize: 20 }} />
+          )}
+        </IconButton>
+      </span>
+    </Tooltip>
+  )
+}
+
+/** The column's catalog and what a filled chip means, under the card title. */
 function ControlsLegend({
   controls,
   systemProfile,

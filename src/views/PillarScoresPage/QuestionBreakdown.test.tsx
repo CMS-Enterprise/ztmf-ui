@@ -2,6 +2,8 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axiosInstance from '@/axiosConfig'
 import { renderWithQueryClient } from '@/test-utils/renderWithQueryClient'
+import { notify } from '@/utils/notify'
+import { saveDownload } from '@/utils/exportSystems'
 import QuestionBreakdown from './QuestionBreakdown'
 
 jest.mock('@/axiosConfig', () => ({
@@ -11,6 +13,15 @@ jest.mock('@/axiosConfig', () => ({
 jest.mock('@/utils/config', () => ({
   __esModule: true,
   default: { DECODER_RING_LINKS_ENABLED: true },
+}))
+jest.mock('@/utils/notify', () => ({
+  __esModule: true,
+  notify: jest.fn(),
+  isAuthHandled: () => false,
+}))
+jest.mock('@/utils/exportSystems', () => ({
+  __esModule: true,
+  saveDownload: jest.fn(),
 }))
 jest.mock('./useQuestionBreakdown', () => ({
   useQuestionBreakdown: () => ({
@@ -114,5 +125,118 @@ describe('QuestionBreakdown related controls', () => {
     )
     expect(await screen.findByText('AccessManagement')).toBeInTheDocument()
     expect(screen.queryByText('Related controls')).not.toBeInTheDocument()
+  })
+
+  const controlsAre = (status: string) => ({
+    data: {
+      data: {
+        status,
+        catalogLabel: 'CMS ARS 5.2',
+        functions: { '517': { controls: [control('AC-02', ['INITIAL'])] } },
+      },
+    },
+  })
+  const exportButton = (options = {}) =>
+    screen.findByRole('button', {
+      name: 'Export controls (.xlsx), with the next level highlighted',
+      ...options,
+    })
+
+  it("exports every question's controls for the data call shown", async () => {
+    get.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.includes('/export')
+          ? { data: 'xlsx', headers: {} }
+          : controlsAre('ok')
+      )
+    )
+    renderWithQueryClient(
+      <QuestionBreakdown
+        fismasystemid={3}
+        datacallid={9}
+        systemProfile={null}
+      />
+    )
+
+    await userEvent.click(await exportButton())
+    expect(get).toHaveBeenCalledWith(
+      '/fismasystems/3/controls/export?datacallid=9',
+      { responseType: 'blob' }
+    )
+    expect(saveDownload).toHaveBeenCalled()
+  })
+
+  it("exports one question's controls from its open row", async () => {
+    get.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.includes('/export')
+          ? { data: 'xlsx', headers: {} }
+          : controlsAre('ok')
+      )
+    )
+    renderWithQueryClient(
+      <QuestionBreakdown
+        fismasystemid={3}
+        datacallid={9}
+        systemProfile={null}
+      />
+    )
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^1 control/ })
+    )
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: "Export this question's controls (.xlsx), with the next level highlighted",
+      })
+    )
+    expect(get).toHaveBeenCalledWith(
+      '/fismasystems/3/controls/export?datacallid=9&functionid=517',
+      { responseType: 'blob' }
+    )
+    expect(saveDownload).toHaveBeenCalled()
+  })
+
+  it("says so when Decoder Ring can't build the export", async () => {
+    get.mockImplementation((url: string) =>
+      url.includes('/export')
+        ? Promise.reject(
+            Object.assign(new Error('503'), {
+              isAxiosError: true,
+              response: { status: 503 },
+            })
+          )
+        : Promise.resolve(controlsAre('ok'))
+    )
+    renderWithQueryClient(
+      <QuestionBreakdown
+        fismasystemid={3}
+        datacallid={9}
+        systemProfile={null}
+      />
+    )
+
+    await userEvent.click(await exportButton())
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/^Decoder Ring isn't responding/),
+      'warning',
+      expect.anything()
+    )
+  })
+
+  it("offers no export while Decoder Ring isn't responding", async () => {
+    get.mockResolvedValue(controlsAre('stale'))
+    renderWithQueryClient(
+      <QuestionBreakdown
+        fismasystemid={3}
+        datacallid={9}
+        systemProfile={null}
+      />
+    )
+    expect(await screen.findByText('Related controls')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^1 control/ }))
+    expect(
+      screen.queryByRole('button', { name: /^Export/ })
+    ).not.toBeInTheDocument()
   })
 })

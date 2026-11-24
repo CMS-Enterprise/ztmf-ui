@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios'
 import axiosInstance from '@/axiosConfig'
 import { apiPaths, queryKeys } from '@/api/keys'
 import type { QuestionControl, SystemControls } from '@/types'
+import { saveDownload } from '@/utils/exportSystems'
 
 // An older API or decoder ring can leave a list field out; read it as empty.
 const withLists = (c: QuestionControl): QuestionControl => ({
@@ -72,4 +73,21 @@ export function useSystemControls(
     refetchOnWindowFocus: true,
     meta: { suppressErrorNotification: true },
   })
+}
+
+/**
+ * Downloads the system's controls for its questions as one workbook: Decoder
+ * Ring's export of them, with ZTMF's questions sheet and the next-level controls
+ * filled for this data call's answers. With a function, only that question's.
+ */
+export async function exportSystemControls(
+  systemId: number,
+  datacallId: number,
+  functionId?: number
+): Promise<void> {
+  const response = await axiosInstance.get(
+    apiPaths.fismaSystems.controlsExport(systemId, datacallId, functionId),
+    { responseType: 'blob' }
+  )
+  saveDownload(response)
 }
