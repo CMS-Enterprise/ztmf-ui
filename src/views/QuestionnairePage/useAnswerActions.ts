@@ -11,6 +11,13 @@ import {
 import type { QuestionScores } from '@/types'
 import { ANSWER_HISTORY_PANEL_ID } from './AnswerHistoryPanel'
 import {
+  buildConfirmSummary,
+  buildScoreByFunction,
+  type ConfirmSummary,
+} from './confirmState'
+import type { Category } from './helpers'
+import { deriveScoreSelection, type ScoreSelection } from './scoreSelection'
+import {
   classifyUndoError,
   UNDO_CONFLICT_MESSAGE,
   type useAnswerHistory,
@@ -25,6 +32,8 @@ type UseAnswerActionsArgs = {
   datacallID: number
   // The functionid of the question on screen.
   questionId: number | null
+  isReadOnly: boolean
+  isOpenCall: boolean
   // The saved row behind the question on screen, if it has one.
   currentSavedScore: QuestionScores | undefined
   // The answer as edited, and the values it was seeded with. scoreid is 0
@@ -36,8 +45,12 @@ type UseAnswerActionsArgs = {
     initNotes: string
     scoreid: number
   }
+  // The option ids of the question on screen, read when Complete runs.
+  optionIds: () => number[]
+  // Sets the seeded answer, notes and scoreid from a fresh read of the scores.
+  reseed: (sel: ScoreSelection) => void
   priorReview: { needsSave: boolean; markSaved: () => void }
-  draft: { clear: () => void }
+  draft: { clear: () => void; invalidatePending: () => void }
   scores: {
     reread: (
       systemId: number | string | undefined
@@ -45,6 +58,10 @@ type UseAnswerActionsArgs = {
     setLastSavedAt: (at: Date) => void
   }
   answerHistory: ReturnType<typeof useAnswerHistory>
+  // The questionnaire's pillars and questions, for the Complete summary.
+  categories: Category[]
+  // The saved rows by functionid, the summary's fallback when the reread fails.
+  scoreByFunction: Record<number, QuestionScores>
 }
 
 /**
@@ -57,19 +74,26 @@ type UseAnswerActionsArgs = {
  * @returns `confirm` for the "Confirm this answer is still accurate" button,
  *   with `confirming` while it runs; and `saveResponse`, which writes the
  *   answer when it changed, or confirms it when only a required prior-response
- *   review was resolved; and `undo`, which reverts the answer to the value its
- *   latest revision replaced.
+ *   review was resolved; `undo`, which reverts the answer to the value its
+ *   latest revision replaced; and `complete`, which saves and opens the
+ *   end-of-questionnaire summary (`confirmSummary`, null while closed).
  */
 export function useAnswerActions({
   system,
   datacallID,
   questionId,
+  isReadOnly,
+  isOpenCall,
   currentSavedScore,
   answer,
+  optionIds,
+  reseed,
   priorReview,
   draft,
   scores,
   answerHistory,
+  categories,
+  scoreByFunction,
 }: UseAnswerActionsArgs) {
   const queryClient = useQueryClient()
   const {
@@ -272,5 +296,44 @@ export function useAnswerActions({
     }
   }
 
-  return { confirming, confirm, saveResponse, undo }
+  // The Complete-time summary dialog. null = closed.
+  const [confirmSummary, setConfirmSummary] =
+    React.useState<ConfirmSummary | null>(null)
+
+  // Complete on the open call: save the current question as Next always has,
+  // then show one end-of-questionnaire summary instead of silently looping
+  // back to question 1. Built from a freshly-awaited scores fetch so the
+  // just-saved answer counts; falls back to the on-screen map on failure.
+  const complete = async () => {
+    draft.invalidatePending()
+    if (!isReadOnly) {
+      await saveResponse()
+    }
+    const fresh = await scores.reread(system)
+    if (fresh) {
+      // Re-seed the current question's saved state from the fresh map. The
+      // old Complete re-seeded implicitly by navigating to question 1; this
+      // one stays put, and without a re-seed a just-POSTed answer would
+      // still read as unsaved (scoreid 0) - a second Complete would POST a
+      // duplicate row and double-weight the question in the pillar average.
+      reseed(deriveScoreSelection(optionIds(), fresh))
+    }
+    setConfirmSummary(
+      buildConfirmSummary(
+        categories,
+        fresh ? buildScoreByFunction(fresh) : scoreByFunction,
+        isOpenCall
+      )
+    )
+  }
+
+  return {
+    confirming,
+    confirm,
+    saveResponse,
+    undo,
+    complete,
+    confirmSummary,
+    closeSummary: () => setConfirmSummary(null),
+  }
 }

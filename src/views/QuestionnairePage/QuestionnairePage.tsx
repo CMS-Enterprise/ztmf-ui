@@ -67,8 +67,6 @@ import {
   isQuestionComplete,
   canConfirmCarryForward,
   buildScoreByFunction,
-  buildConfirmSummary,
-  type ConfirmSummary,
   type ConfirmSummaryEntry,
 } from './confirmState'
 import ConfirmSummaryDialog from './ConfirmSummaryDialog'
@@ -600,6 +598,8 @@ export default function QuestionnarePage() {
     system,
     datacallID,
     questionId,
+    isReadOnly,
+    isOpenCall,
     currentSavedScore,
     answer: {
       selectQuestionOption,
@@ -608,49 +608,21 @@ export default function QuestionnarePage() {
       initNotes,
       scoreid,
     },
-    priorReview,
-    draft: { clear: clearCurrentDraft },
-    scores: { reread: rereadQuestionScores, setLastSavedAt },
-    answerHistory,
-  })
-  const { saveResponse } = actions
-  // The Complete-time summary dialog. null = closed.
-  const [confirmSummary, setConfirmSummary] =
-    React.useState<ConfirmSummary | null>(null)
-
-  // Complete on the open call: save the current question as Next always has,
-  // then show one end-of-questionnaire summary instead of silently looping
-  // back to question 1. Built from a freshly-awaited scores fetch so the
-  // just-saved answer counts; falls back to the on-screen map on failure.
-  const handleCompleteClick = async () => {
-    draft.invalidatePending()
-    if (!isReadOnly) {
-      await saveResponse()
-    }
-    const fresh = await rereadQuestionScores(system)
-    if (fresh) {
-      // Re-seed the current question's saved state from the fresh map. The
-      // old Complete re-seeded implicitly by navigating to question 1; this
-      // one stays put, and without a re-seed a just-POSTed answer would
-      // still read as unsaved (scoreid 0) - a second Complete would POST a
-      // duplicate row and double-weight the question in the pillar average.
-      const sel = deriveScoreSelection(
-        optionsRef.current.map((o) => Number(o.value)),
-        fresh
-      )
+    // Read when Complete runs, so it sees the options on screen then.
+    optionIds: () => optionsRef.current.map((o) => Number(o.value)),
+    reseed: (sel) => {
       setInitQuestionChoice(sel.choice)
       setInitNotes(sel.notes)
       setScoreId(sel.scoreid)
-    }
-    setConfirmSummary(
-      buildConfirmSummary(
-        categories,
-        fresh ? buildScoreByFunction(fresh) : scoreByFunction,
-        isOpenCall
-      )
-    )
-  }
-
+    },
+    priorReview,
+    draft,
+    scores: { reread: rereadQuestionScores, setLastSavedAt },
+    answerHistory,
+    categories,
+    scoreByFunction,
+  })
+  const { saveResponse } = actions
   // Rewrite the URL's pillar/function segments for a question in place, with
   // the datacall context riding along (#501). Skipped for a functionid the
   // loaded questions do not have.
@@ -666,7 +638,7 @@ export default function QuestionnarePage() {
   // Jump link from the Complete summary: same slug navigation + list-click
   // path the sidebar uses, so the datacall context rides along (#501).
   const jumpToSummaryEntry = (entry: ConfirmSummaryEntry) => {
-    setConfirmSummary(null)
+    actions.closeSummary()
     // Already on this question (e.g. the last question is itself unanswered):
     // just close the dialog. handleListItemClick would set loading for a
     // questionId change that never fires, stranding the spinner.
@@ -1216,7 +1188,7 @@ export default function QuestionnarePage() {
   // keeps the wrap-around, harmless paging for a historical viewer.
   const handleNextClick = () => {
     if (isLastQuestion && isOpenCall) {
-      void handleCompleteClick()
+      void actions.complete()
       return
     }
     draft.invalidatePending()
@@ -1611,8 +1583,8 @@ export default function QuestionnarePage() {
         confirmClick={handleConfirmReturn}
       />
       <ConfirmSummaryDialog
-        summary={confirmSummary}
-        onClose={() => setConfirmSummary(null)}
+        summary={actions.confirmSummary}
+        onClose={actions.closeSummary}
         onJump={jumpToSummaryEntry}
       />
       {/* Seeds the "To" picker default in ScoreDiffModal. Prefer the call this
