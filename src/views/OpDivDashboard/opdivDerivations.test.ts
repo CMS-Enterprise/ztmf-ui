@@ -723,6 +723,7 @@ describe('progress', () => {
       notStarted: 2,
       awaitingConfirmation: 1,
       measuresConfirmations: true,
+      openCall: true,
     })
     // 12 of 120 confirmed; answered would read 67%.
     expect(completion.progressPct).toBeCloseTo(10)
@@ -749,9 +750,13 @@ describe('progress', () => {
     )
     expect(completion).toMatchObject({
       measuresConfirmations: true,
+      openCall: false,
       systemsComplete: 0,
+      systemsUnconfirmed: 2,
       notStarted: 1,
       questionsDone: 12,
+      // CARRIED's 40 plus WORKING's 28; FRESH's 40 are unanswered.
+      questionsUnconfirmed: 68,
       questionsExpected: 120,
     })
     expect(completion.progressPct).toBeCloseTo(10)

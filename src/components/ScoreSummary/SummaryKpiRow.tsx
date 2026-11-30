@@ -253,17 +253,20 @@ export default function SummaryKpiRow({
           value={formatCompletionPct(completion)}
           hint={
             completion.questionsExpected > 0
-              ? `${completion.questionsDone.toLocaleString('en-US')} of ${completion.questionsExpected.toLocaleString('en-US')} ${doneWord}`
+              ? `${fmt(completion.questionsDone)} of ${fmt(completion.questionsExpected)} ${doneWord}`
               : 'no systems in the call'
           }
+          // Not started already carries the deadline urgency on an open call.
           tone={
             completion.questionsExpected === 0
               ? 'neutral'
               : completion.questionsDone >= completion.questionsExpected
                 ? 'good'
-                : 'warning'
+                : completion.openCall
+                  ? 'neutral'
+                  : 'warning'
           }
-          info={`Share of expected answers in ${scopeNoun} that were ${doneWord}, counted by answer rather than by system. Updated means saved or confirmed this data call. From FY26 on, a carried-forward answer counts only once someone confirms it; earlier calls count every answer on file. Shown to two decimals and never rounded up to 100%, so a handful of missing answers stays visible. Of ${fmt(completion.questionsExpected)} expected: ${breakdown}.`}
+          info={`Share of expected answers in ${scopeNoun} that were ${doneWord}, counted by answer rather than by system. Updated means saved or confirmed this data call. From FY26 on, a carried-forward answer counts only once someone confirms it; earlier closed calls count every answer on file. Shown to two decimals and never rounded up to 100%, so a handful of missing answers stays visible. Of ${fmt(completion.questionsExpected)} expected: ${breakdown}.`}
         />
       </Box>
 

@@ -40,6 +40,7 @@ export function emptyBandData(overrides: Record<string, unknown> = {}) {
       progressPct: null,
       measuresConfirmations: false,
       measuresAnswers: false,
+      openCall: false,
       lastUpdatedAt: null,
     },
     risk: { highImpact: 0, belowFloor: [], atOrAbove: 0, unscored: 0 },

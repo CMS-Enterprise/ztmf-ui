@@ -316,6 +316,8 @@ export type CompletionSummary = {
   measuresConfirmations: boolean
   /** True when any row's figures describe answers (a pre-FY26 closed call). */
   measuresAnswers: boolean
+  /** True when any summarized row is on the open call. */
+  openCall: boolean
   /** Most recent edit across the OpDiv, ISO string, or null. */
   lastUpdatedAt: string | null
 }
@@ -359,6 +361,7 @@ export function summarizeCompletion(
   let questionsUnconfirmed = 0
   let confirmationRows = 0
   let answerRows = 0
+  let currentCallRows = 0
   let lastUpdatedMs = -1
   let lastUpdatedAt: string | null = null
 
@@ -371,6 +374,7 @@ export function summarizeCompletion(
       latestDeadlinePassed
     )
     if (openCallOnly && !current) continue
+    if (current) currentCallRows += 1
     const tracked = !current && isCallConfirmationsTracked(row.datacallid)
     const state = progressState(row, current, tracked)
 
@@ -421,6 +425,7 @@ export function summarizeCompletion(
       questionsExpected > 0 ? (questionsDone / questionsExpected) * 100 : null,
     measuresConfirmations: confirmationRows > 0,
     measuresAnswers: answerRows > 0,
+    openCall: currentCallRows > 0,
     lastUpdatedAt,
   }
 }

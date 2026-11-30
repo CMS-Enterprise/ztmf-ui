@@ -265,6 +265,33 @@ describe('completion tile (ztmf-misc#492)', () => {
     expect(screen.getByText('76.25%')).toBeInTheDocument()
     expect(screen.getByText('61 of 80 updated')).toBeInTheDocument()
   })
+
+  it('names the unconfirmed systems and splits the expected answers', async () => {
+    const base = emptyBandData()
+    mockData = emptyBandData({
+      completion: {
+        ...(base.completion as object),
+        systemsInCall: 2,
+        systemsUnconfirmed: 1,
+        questionsExpected: 80,
+        questionsAnswered: 72,
+        questionsDone: 61,
+        questionsUnconfirmed: 11,
+        progressPct: (61 / 80) * 100,
+        measuresConfirmations: true,
+      },
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<MySystemsBand />)
+
+    expect(
+      screen.getByText('2 in this call · 1 unconfirmed')
+    ).toBeInTheDocument()
+    await user.hover(screen.getByText('Completion'))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Of 80 expected: 61 updated · 11 unconfirmed · 8 unanswered.'
+    )
+  })
 })
 
 describe('load failure', () => {
