@@ -31,11 +31,15 @@ export function emptyBandData(overrides: Record<string, unknown> = {}) {
       systemsComplete: 0,
       notStarted: 0,
       awaitingConfirmation: 0,
+      systemsUnconfirmed: 0,
       questionsExpected: 0,
       questionsAnswered: 0,
       questionsUpdated: 0,
+      questionsDone: 0,
+      questionsUnconfirmed: 0,
       progressPct: null,
       measuresConfirmations: false,
+      measuresAnswers: false,
       lastUpdatedAt: null,
     },
     risk: { highImpact: 0, belowFloor: [], atOrAbove: 0, unscored: 0 },
@@ -63,7 +67,7 @@ export function emptyBandData(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * Band data where the Not started, Answers to confirm and risk tiles all have
+ * Band data where the Not started and risk tiles both have
  * something to count.
  * @returns {Record<string, unknown>} What useMySystemsData would return.
  */

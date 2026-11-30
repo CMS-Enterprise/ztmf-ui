@@ -199,22 +199,19 @@ describe('tiles that filter the systems table', () => {
     mockData = actionableBandData()
   })
 
-  it.each(['Not started', 'Answers to confirm'])(
-    'hands %s to the table jump',
-    async (label) => {
-      const jump = tableJump()
-      const user = userEvent.setup()
-      renderWithProviders(<MySystemsBand tableJump={jump} />)
+  it.each(['Not started'])('hands %s to the table jump', async (label) => {
+    const jump = tableJump()
+    const user = userEvent.setup()
+    renderWithProviders(<MySystemsBand tableJump={jump} />)
 
-      await user.click(
-        screen.getByRole('button', { name: new RegExp(`^${label}`) })
-      )
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(`^${label}`) })
+    )
 
-      expect(jump.onJump).toHaveBeenCalledWith('systems-table')
-      // The headline is enough; the detail stays as the reader left it.
-      expect(readCollapsed()).toBe(true)
-    }
-  )
+    expect(jump.onJump).toHaveBeenCalledWith('systems-table')
+    // The headline is enough; the detail stays as the reader left it.
+    expect(readCollapsed()).toBe(true)
+  })
 
   it('says the tile filters the table', async () => {
     const user = userEvent.setup()
@@ -227,7 +224,7 @@ describe('tiles that filter the systems table', () => {
     )
   })
 
-  it.each(['Not started', 'Answers to confirm'])(
+  it.each(['Not started'])(
     'leaves %s a plain tile when the filter is unavailable',
     (label) => {
       renderWithProviders(<MySystemsBand />)
@@ -246,6 +243,27 @@ describe('tiles that filter the systems table', () => {
     expect(
       screen.queryByRole('button', { name: /^High impact at risk/ })
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('completion tile (ztmf-misc#492)', () => {
+  it('shows the updated share of expected answers', () => {
+    const base = emptyBandData()
+    mockData = emptyBandData({
+      completion: {
+        ...(base.completion as object),
+        systemsInCall: 2,
+        questionsExpected: 80,
+        questionsDone: 61,
+        progressPct: (61 / 80) * 100,
+        measuresConfirmations: true,
+      },
+    })
+    renderWithProviders(<MySystemsBand />)
+
+    expect(screen.getByText('Completion')).toBeInTheDocument()
+    expect(screen.getByText('76.25%')).toBeInTheDocument()
+    expect(screen.getByText('61 of 80 updated')).toBeInTheDocument()
   })
 })
 

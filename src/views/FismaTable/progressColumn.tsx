@@ -2,7 +2,11 @@ import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import Tooltip from '@mui/material/Tooltip'
 import type { ScoreProgress } from '@/types'
-import { hasNoQuestionnaire, progressTooltip } from './progressHelpers'
+import {
+  hasNoQuestionnaire,
+  progressTooltip,
+  unconfirmedCount,
+} from './progressHelpers'
 import { outlinedChipSx } from '@/utils/chipStyles'
 
 // The laggard chips are outlined warning, which the palette paints too light
@@ -70,7 +74,10 @@ function ProgressState({
  * States:
  *   - past call (isCurrentCall false), fully answered: neutral "Complete" chip;
  *     partially answered: answered/total fraction with an "Incomplete" chip.
- *     The orange laggard chip never appears off the active call;
+ *     The orange laggard chip never appears off the active call. A past FY26+
+ *     call also checks confirmations (ztmf-misc#492): fully answered but not
+ *     all confirmed reads confirmed/total "Unconfirmed", and Incomplete's
+ *     tooltip adds the unconfirmed count;
  *   - a system with no applicable questionnaire (0/0) renders a neutral
  *     "N/A" chip, not an orange "Not updated" one - it is not a laggard,
  *     there is nothing to nudge;
@@ -85,14 +92,18 @@ function ProgressState({
  * @param {boolean} [props.isCurrentCall=true] - Whether the row's displayed call
  *   is the current/active one. Defaults true so callers without call context
  *   keep the original current-cycle rendering.
+ * @param {boolean} [props.confirmationsTracked=false] - Whether the row's call
+ *   is judged on confirmations once closed (FY26 onward).
  * @returns {JSX.Element} The progress cell.
  */
 export function ProgressCell({
   entry,
   isCurrentCall = true,
+  confirmationsTracked = false,
 }: {
   entry: ScoreProgress | undefined
   isCurrentCall?: boolean
+  confirmationsTracked?: boolean
 }) {
   // The dash is decoration; the hidden text is the announcement.
   const noData = (
@@ -135,6 +146,28 @@ export function ProgressCell({
     // drops undefined from the output. Zero and missing describe the same state
     // to the reader.
     const answered = entry.questionsanswered ?? 0
+    const unconfirmed = confirmationsTracked ? unconfirmedCount(entry) : 0
+    const unconfirmedNote = `${unconfirmed} ${unconfirmed === 1 ? 'answer' : 'answers'} carried forward and never confirmed`
+    const pastTooltip = progressTooltip(entry, { pastCall: true })
+    if (answered >= entry.questionsexpected && unconfirmed > 0) {
+      return (
+        <ProgressState
+          tooltip={`${unconfirmedNote}. ${pastTooltip}`}
+          label={`Unconfirmed, ${entry.questionsupdated} of ${entry.questionsexpected} answers updated`}
+        >
+          <span>
+            {entry.questionsupdated}/{entry.questionsexpected}
+          </span>
+          <Chip
+            size="small"
+            label="Unconfirmed"
+            color="warning"
+            variant="outlined"
+            sx={warningChipSx}
+          />
+        </ProgressState>
+      )
+    }
     if (answered >= entry.questionsexpected) {
       return (
         <ProgressState
@@ -147,7 +180,9 @@ export function ProgressCell({
     }
     return (
       <ProgressState
-        tooltip={progressTooltip(entry, { pastCall: true })}
+        tooltip={
+          unconfirmed > 0 ? `${pastTooltip}. ${unconfirmedNote}` : pastTooltip
+        }
         label={`Incomplete, ${answered} of ${entry.questionsexpected} questions answered`}
       >
         <span>

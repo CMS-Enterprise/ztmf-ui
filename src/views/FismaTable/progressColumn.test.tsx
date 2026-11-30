@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import type { ScoreProgress } from '@/types'
 import { ProgressCell } from './progressColumn'
-import { progressSortValue, progressTooltip } from './progressHelpers'
+import {
+  progressSortValue,
+  progressTooltip,
+  tracksConfirmations,
+} from './progressHelpers'
 
 const updatedEntry: ScoreProgress = {
   fismasystemid: 1,
@@ -279,6 +283,88 @@ describe('ProgressCell', () => {
     expect(screen.queryByText('Not updated')).not.toBeInTheDocument()
   })
 
+  // --- Closed FY26+ calls judge confirmations (ztmf-misc#492) ---
+
+  it('renders confirmed/total + Unconfirmed for a fully-answered FY26+ call with unconfirmed answers', () => {
+    render(
+      <ProgressCell
+        entry={{
+          ...untouchedEntry,
+          questionsanswered: 41,
+          questionsupdated: 22,
+        }}
+        isCurrentCall={false}
+        confirmationsTracked
+      />
+    )
+    expect(screen.getByText('22/41')).toBeInTheDocument()
+    expect(screen.getByText('Unconfirmed')).toBeInTheDocument()
+    expect(screen.queryByText('Complete')).not.toBeInTheDocument()
+    expect(
+      screen.getByLabelText(/19 answers carried forward and never confirmed/)
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the last-update time in the Unconfirmed tooltip', () => {
+    render(
+      <ProgressCell
+        entry={{ ...updatedEntry, questionsanswered: 41 }}
+        isCurrentCall={false}
+        confirmationsTracked
+      />
+    )
+    expect(
+      screen.getByLabelText(
+        /29 answers carried forward and never confirmed\. Last updated/
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('renders Complete for a fully-confirmed FY26+ call', () => {
+    render(
+      <ProgressCell
+        entry={{
+          ...untouchedEntry,
+          questionsanswered: 41,
+          questionsupdated: 41,
+        }}
+        isCurrentCall={false}
+        confirmationsTracked
+      />
+    )
+    expect(screen.getByText('Complete')).toBeInTheDocument()
+  })
+
+  it('keeps Incomplete when answers are missing, and notes the unconfirmed ones', () => {
+    render(
+      <ProgressCell
+        entry={{
+          ...untouchedEntry,
+          questionsanswered: 38,
+          questionsupdated: 20,
+        }}
+        isCurrentCall={false}
+        confirmationsTracked
+      />
+    )
+    expect(screen.getByText('38/41')).toBeInTheDocument()
+    expect(screen.getByText('Incomplete')).toBeInTheDocument()
+    expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument()
+    expect(
+      screen.getByLabelText(/18 answers carried forward and never confirmed/)
+    ).toBeInTheDocument()
+  })
+
+  it('ranks an unconfirmed FY26+ row by its confirmed share', () => {
+    const entry = {
+      ...untouchedEntry,
+      questionsanswered: 41,
+      questionsupdated: 0,
+    }
+    expect(progressSortValue(entry, false, true)).toBe(0)
+    expect(progressSortValue(entry, false)).toBe(1)
+  })
+
   // --- Carried-forward wording on the current call ---
 
   it('reads Awaiting confirmation for a current-call system with carried answers and zero updates', () => {
@@ -351,5 +437,14 @@ describe('ProgressCell', () => {
     expect(progressTooltip({ ...untouchedEntry, questionsanswered: 0 })).toBe(
       'No updates this data call'
     )
+  })
+})
+
+describe('tracksConfirmations', () => {
+  it('tracks FY26 and later calls only', () => {
+    expect(tracksConfirmations(2027)).toBe(true)
+    expect(tracksConfirmations(2026)).toBe(true)
+    expect(tracksConfirmations(2025)).toBe(false)
+    expect(tracksConfirmations(undefined)).toBe(false)
   })
 })

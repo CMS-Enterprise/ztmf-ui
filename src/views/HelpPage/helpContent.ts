@@ -198,7 +198,7 @@ const systemsTopic = (audience: HelpAudience): HelpTopic => ({
       kind: 'list',
       items: [
         'Search, Open data call only and Not updated only narrow the list. Show decommissioned switches the list to retired systems only.',
-        'Data Call Progress counts the questions answered or confirmed this data call.',
+        'Data Call Progress counts the questions answered or confirmed this data call. From FY26 on, a closed data call reads Unconfirmed when every question has an answer but some carried-forward answers were never confirmed.',
         'Export CSV downloads the systems in the data call, or only the rows you select.',
       ],
     },

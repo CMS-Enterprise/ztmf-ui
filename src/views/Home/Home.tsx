@@ -26,7 +26,7 @@ import type { FismaSystemType } from '@/types'
 import { buildDashboardMaps } from './aggregateScores'
 import { deriveExportCallId } from './exportCall'
 
-/** Jump target for the band's Not started and Answers to confirm tiles. */
+/** Jump target for the band's Not started tile. */
 const SYSTEMS_TABLE_ID = 'dashboard-systems-table'
 
 /**

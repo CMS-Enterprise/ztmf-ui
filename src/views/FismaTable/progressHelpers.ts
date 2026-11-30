@@ -2,6 +2,31 @@ import type { ScoreProgress } from '@/types'
 import { formatDateTime } from '@/utils/dates'
 
 /**
+ * Calls from this fiscal year on are judged on confirmed answers even after
+ * they close (ztmf-misc#492). Earlier calls are imported history with no
+ * confirmations, so they keep the answered count (ztmf#537).
+ */
+export const CONFIRMATIONS_TRACKED_FROM_FY = 2026
+
+/**
+ * Whether a call in this fiscal year is judged on confirmations once closed.
+ * @param {number | undefined} fiscalYear - The call's fiscal year.
+ * @returns {boolean} True for FY26 and later calls.
+ */
+export function tracksConfirmations(fiscalYear: number | undefined): boolean {
+  return fiscalYear !== undefined && fiscalYear >= CONFIRMATIONS_TRACKED_FROM_FY
+}
+
+/**
+ * Answers on file that were never confirmed this cycle.
+ * @param {ScoreProgress} entry - The system's progress row.
+ * @returns {number} Answered minus confirmed, never negative.
+ */
+export function unconfirmedCount(entry: ScoreProgress): number {
+  return Math.max((entry.questionsanswered ?? 0) - entry.questionsupdated, 0)
+}
+
+/**
  * True when the system has no questionnaire this data call (no functions apply
  * to its environment). The backend intentionally returns these systems as
  * `0/0`; the frontend owns the display decision, and they are not actionable
@@ -31,17 +56,27 @@ export function hasNoQuestionnaire(entry: ScoreProgress | undefined): boolean {
  * updates to chase, so ranking by questionsupdated would sort every historical
  * row to the laggard top, contradicting its own Complete/Incomplete chip. Past
  * calls are ranked by completion (answered/total, ztmf#437) instead, never -1.
+ * A past FY26+ call ranks by confirmed/total, matching its Unconfirmed chip.
  * @param {ScoreProgress | undefined} entry - The system's progress row.
  * @param {boolean} [isCurrentCall=true] - Whether the row's displayed call is
  *   the current/active one. Past calls sort by completion, not updates.
+ * @param {boolean} [confirmationsTracked=false] - Whether the row's call is
+ *   judged on confirmations once closed (see {@link tracksConfirmations}).
  * @returns {number} Sortable rank (see above).
  */
 export function progressSortValue(
   entry: ScoreProgress | undefined,
-  isCurrentCall: boolean = true
+  isCurrentCall: boolean = true,
+  confirmationsTracked: boolean = false
 ): number {
   if (!entry) return 2
   if (entry.questionsexpected <= 0) return 1.5
+  if (!isCurrentCall && confirmationsTracked) {
+    return Math.min(
+      Math.max(entry.questionsupdated, 0) / entry.questionsexpected,
+      1
+    )
+  }
   if (!isCurrentCall) {
     // Coalesce before the arithmetic. The type says the field is always served,
     // but a response that omits it would otherwise produce NaN here, and a NaN
