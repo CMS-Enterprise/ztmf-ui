@@ -26,13 +26,14 @@ import axiosInstance from '@/axiosConfig'
 import { act, renderHook } from '@testing-library/react'
 import { createTestQueryClient } from '@/test-utils/createTestQueryClient'
 import { queryWrapper } from '@/test-utils/queryWrapper'
-import { notify } from '@/utils/notify'
+import { markAuthHandled, notify } from '@/utils/notify'
 import {
   questionScoresQuery,
   type QuestionScoreMap,
 } from '@/utils/questionScores'
 import { ERROR_MESSAGES, STATUS_MESSAGES } from '@/constants'
 import type { QuestionScores } from '@/types'
+import { ANSWER_HISTORY_PANEL_ID } from './AnswerHistoryPanel'
 import { useAnswerActions } from './useAnswerActions'
 import { REVISION_CONFLICT, UNDO_CONFLICT_MESSAGE } from './useAnswerHistory'
 
@@ -235,6 +236,60 @@ describe('confirm', () => {
 
     expect(mock.history.put).toHaveLength(0)
   })
+
+  it('tells the user when the confirm fails, and leaves the answer as it was', async () => {
+    mock.onPut(apiPaths.scores.confirm(SCORE_ID)).reply(500)
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const { result, queryClient, args } = build()
+    const key = questionScoresQuery(DATACALL, SYSTEM).queryKey
+    queryClient.setQueryData(key, [row()])
+
+    await act(() => result.current.confirm())
+
+    expect(notify).toHaveBeenCalledWith(
+      ERROR_MESSAGES.tryAgain,
+      'error',
+      expect.anything()
+    )
+    expect(notify).not.toHaveBeenCalledWith(
+      STATUS_MESSAGES.saved,
+      'success',
+      expect.anything()
+    )
+    expect(args.priorReview.markSaved).not.toHaveBeenCalled()
+    expect(args.draft.clear).not.toHaveBeenCalled()
+    expect(args.scores.reread).not.toHaveBeenCalled()
+    expect(queryClient.getQueryData(key)?.[0].status).toBe('not_started')
+    expect(result.current.confirming).toBe(false)
+    errorSpy.mockRestore()
+  })
+
+  it('sends one request for a double click and shows it is busy meanwhile', async () => {
+    let reply: (value: [number, unknown]) => void = () => {}
+    mock
+      .onPut(apiPaths.scores.confirm(SCORE_ID))
+      .reply(() => new Promise((resolve) => (reply = resolve)))
+    const { result } = build()
+
+    let first: Promise<void> = Promise.resolve()
+    act(() => {
+      first = result.current.confirm()
+    })
+    expect(result.current.confirming).toBe(true)
+
+    // The second click runs the handler from the render after the first.
+    let second: Promise<void> = Promise.resolve()
+    act(() => {
+      second = result.current.confirm()
+    })
+    await act(async () => {
+      reply([200, { data: {} }])
+      await Promise.all([first, second])
+    })
+
+    expect(mock.history.put).toHaveLength(1)
+    expect(result.current.confirming).toBe(false)
+  })
 })
 
 describe('undo', () => {
@@ -299,6 +354,144 @@ describe('undo', () => {
       'warning',
       expect.anything()
     )
+  })
+})
+
+describe('undo outcomes', () => {
+  let historyButton: HTMLButtonElement
+  let panel: HTMLDivElement
+
+  beforeEach(() => {
+    historyButton = document.createElement('button')
+    historyButton.id = 'view-answer-history'
+    panel = document.createElement('div')
+    panel.id = ANSWER_HISTORY_PANEL_ID
+    panel.tabIndex = -1
+    document.body.append(historyButton, panel)
+  })
+
+  afterEach(() => {
+    historyButton.remove()
+    panel.remove()
+  })
+
+  it('shows the server reason when it refuses, rereads and refocuses', async () => {
+    mock.onPost(apiPaths.scores.undo(SCORE_ID)).reply(400, {
+      error: 'invalid',
+      data: { expected_head_revisionid: 'the answer has changed' },
+    })
+    const { result, args } = build()
+
+    await act(() => result.current.undo(91))
+
+    expect(args.scores.reread).toHaveBeenCalledWith(SYSTEM)
+    expect(notify).toHaveBeenCalledWith(
+      'the answer has changed',
+      'warning',
+      expect.anything()
+    )
+    expect(args.draft.clear).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(historyButton)
+  })
+
+  it('focuses the history panel when it is open', async () => {
+    mock.onPost(apiPaths.scores.undo(SCORE_ID)).reply(400, {
+      error: 'invalid',
+      data: { expected_head_revisionid: 'the answer has changed' },
+    })
+    const answerHistory = {
+      open: true,
+      undo: {
+        mutateAsync: () => axiosInstance.post(apiPaths.scores.undo(SCORE_ID)),
+      },
+    } as unknown as Args['answerHistory']
+    const { result } = build({ answerHistory })
+
+    await act(() => result.current.undo(91))
+
+    expect(document.activeElement).toBe(panel)
+  })
+
+  it('stays quiet when the sign-in check already handled the error', async () => {
+    const answerHistory = {
+      open: false,
+      undo: {
+        mutateAsync: () => Promise.reject(markAuthHandled(new Error('403'))),
+      },
+    } as unknown as Args['answerHistory']
+    const { result, args } = build({ answerHistory })
+
+    await act(() => result.current.undo(91))
+
+    expect(notify).not.toHaveBeenCalled()
+    expect(args.scores.reread).not.toHaveBeenCalled()
+    expect(args.draft.clear).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(historyButton)
+  })
+
+  it('skips the reread and the warning when the system changes mid-undo', async () => {
+    let reply: (value: [number, unknown]) => void = () => {}
+    mock
+      .onPost(apiPaths.scores.undo(SCORE_ID))
+      .reply(() => new Promise((resolve) => (reply = resolve)))
+    const { result, rerender, args } = build()
+
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = result.current.undo(91)
+    })
+    rerender({ ...args, system: 1003 })
+    await act(async () => {
+      reply([409, { error: 'changed', code: REVISION_CONFLICT }])
+      await pending
+    })
+
+    expect(args.scores.reread).not.toHaveBeenCalled()
+    expect(notify).not.toHaveBeenCalled()
+    expect(document.activeElement).not.toBe(historyButton)
+  })
+
+  it('skips the reread when the data call changes mid-undo', async () => {
+    let reply: (value: [number, unknown]) => void = () => {}
+    mock
+      .onPost(apiPaths.scores.undo(SCORE_ID))
+      .reply(() => new Promise((resolve) => (reply = resolve)))
+    const { result, rerender, args } = build()
+
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = result.current.undo(91)
+    })
+    rerender({ ...args, datacallID: DATACALL + 1 })
+    await act(async () => {
+      reply([400, { data: { expected_head_revisionid: 'drifted' } }])
+      await pending
+    })
+
+    expect(args.scores.reread).not.toHaveBeenCalled()
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('does not clear the new system draft when the undo succeeds after a switch', async () => {
+    let reply: (value: [number, unknown]) => void = () => {}
+    mock
+      .onPost(apiPaths.scores.undo(SCORE_ID))
+      .reply(() => new Promise((resolve) => (reply = resolve)))
+    const { result, rerender, args } = build()
+
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = result.current.undo(91)
+    })
+    rerender({ ...args, system: 1003 })
+    await act(async () => {
+      reply([200, { data: {} }])
+      await pending
+    })
+
+    expect(args.draft.clear).not.toHaveBeenCalled()
+    expect(args.scores.reread).not.toHaveBeenCalled()
+    expect(document.activeElement).not.toBe(historyButton)
   })
 })
 
