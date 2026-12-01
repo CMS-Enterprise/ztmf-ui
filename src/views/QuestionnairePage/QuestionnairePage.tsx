@@ -9,12 +9,7 @@ import Alert from '@mui/material/Alert'
 import BreadCrumbs from '@/components/BreadCrumbs/BreadCrumbs'
 import PageHeader from '@/components/ui/PageHeader'
 import DatacallContextCard from '@/components/DatacallContextCard/DatacallContextCard'
-import {
-  FismaQuestion,
-  FismaSystemType,
-  QuestionChoice,
-  QuestionScores,
-} from '@/types'
+import { FismaQuestion, FismaSystemType, QuestionChoice } from '@/types'
 import { Container } from '@mui/system'
 import axiosInstance from '@/axiosConfig'
 import { apiPaths } from '@/api/keys'
@@ -64,7 +59,6 @@ import { canUndoAnswer, undoPreview } from './undoState'
 import { useAnswerHistory } from './useAnswerHistory'
 import {
   carryForwardState,
-  isQuestionComplete,
   canConfirmCarryForward,
   buildScoreByFunction,
   type ConfirmSummaryEntry,
@@ -83,12 +77,7 @@ import {
   shouldPersistResponse,
   needsNotesUpdateForChoiceChange,
 } from './saveGuard'
-import {
-  addSpace,
-  buildQuestionNav,
-  indexQuestionsByFunction,
-  type Category,
-} from './helpers'
+import { buildQuestionNav, indexQuestionsByFunction } from './helpers'
 // Aliased because a local state variable named `datacall` shadows the type.
 import type { datacall as Datacall } from '@/types'
 import ClosedDatacallBanner from './components/ClosedDatacallBanner'
@@ -102,6 +91,7 @@ import { useScoresReread } from './useScoresReread'
 import { usePriorReview } from './usePriorReview'
 import { useAnswerActions } from './useAnswerActions'
 import { deriveScoreSelection, shouldReseedAnswer } from './scoreSelection'
+import { buildQuestionProgress } from './questionProgress'
 import {
   toSlug,
   encodeDatacallSlug,
@@ -1114,50 +1104,25 @@ export default function QuestionnarePage() {
       </>
     )
   }
-  // Derived values used in the render block. Plain const (not useMemo)
-  // because they sit below the early returns above; useMemo here would
-  // violate React's rules-of-hooks ordering. Cheap O(n) over the pillar
-  // list, which has < 10 elements.
-  const totalQuestions = categories.reduce((acc, p) => acc + p.steps.length, 0)
-  // Completion requires more than an answer row on an open call: a
-  // carried-forward `not_started` row stays incomplete until it is confirmed
-  // or edited. Closed calls and pre-status responses preserve the legacy
-  // row-presence behavior through isQuestionComplete.
-  const answeredFunctionIds = new Set<number>()
-  for (const id in questionScores) {
-    const row = questionScores[Number(id)] as QuestionScores & {
-      functionoption?: { functionid?: number }
-    }
-    const fid = row.functionoption?.functionid
-    if (typeof fid === 'number' && isQuestionComplete(row, isOpenCall)) {
-      answeredFunctionIds.add(fid)
-    }
-  }
-  const answeredCountInCategory = (cat: Category): number =>
-    cat.steps.reduce(
-      (acc, s) =>
-        answeredFunctionIds.has(s.function.functionid) ? acc + 1 : acc,
-      0
-    )
-  // Score history can include functions that are no longer applicable after an
-  // environment or scope change. Count only the same category steps used by
-  // totalQuestions so the top progress numerator cannot exceed its denominator.
-  const totalAnswered = categories.reduce(
-    (acc, cat) => acc + answeredCountInCategory(cat),
-    0
-  )
-  const currentCategory = categories.find((c) =>
-    c.steps.some((s) => s.function.functionid === selectedIndex)
-  )
-  const currentCategoryName = currentCategory?.name ?? ''
-  const currentFunctionIndex = currentCategory
-    ? currentCategory.steps.findIndex(
-        (s) => s.function.functionid === selectedIndex
-      )
-    : 0
-  const currentFunctionName = currentCategory?.steps[currentFunctionIndex]
-    ? addSpace(currentCategory.steps[currentFunctionIndex].function.function)
-    : ''
+  // Below the early returns, so this is a plain call rather than a memo.
+  const {
+    totalQuestions,
+    totalAnswered,
+    answeredFunctionIds,
+    answeredCountInCategory,
+    toConfirmCountInCategory,
+    carryStateFor,
+    currentCategory,
+    currentCategoryName,
+    currentFunctionIndex,
+    currentFunctionName,
+  } = buildQuestionProgress({
+    categories,
+    questionScores,
+    scoreByFunction,
+    isOpenCall,
+    selectedFunctionId: selectedIndex,
+  })
 
   // Leaving the question would drop an edit: a changed answer or notes, or a
   // resolved prior-response review that still has to be saved. Moving away
@@ -1375,22 +1340,7 @@ export default function QuestionnarePage() {
           categories={categories}
           currentCategoryName={currentCategoryName}
           answeredCountInCategory={answeredCountInCategory}
-          // Cross-pillar confirmation visibility: every pillar shows how many
-          // carried-forward answers still need confirming, so the remaining
-          // work is scannable without paging section by section. Same
-          // classification the section rail's per-question markers use.
-          toConfirmCountInCategory={(cat) =>
-            cat.steps.reduce(
-              (acc, s) =>
-                carryForwardState(
-                  scoreByFunction[s.function.functionid],
-                  isOpenCall
-                ) === 'unconfirmed'
-                  ? acc + 1
-                  : acc,
-              0
-            )
-          }
+          toConfirmCountInCategory={toConfirmCountInCategory}
           onPillarClick={(category) => {
             const first = category.steps[0]
             if (first) navigateToFunction(category.name, first)
@@ -1560,11 +1510,7 @@ export default function QuestionnarePage() {
           category={currentCategory}
           selectedIndex={selectedIndex}
           answeredFunctionIds={answeredFunctionIds}
-          // Sidebar confirmation marker: same classification the question
-          // view's chip reads.
-          carryStateFor={(functionid) =>
-            carryForwardState(scoreByFunction[functionid], isOpenCall)
-          }
+          carryStateFor={carryStateFor}
           onFunctionClick={(fn) => {
             if (currentCategory) navigateToFunction(currentCategory.name, fn)
           }}
