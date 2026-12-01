@@ -1170,11 +1170,6 @@ export default function QuestionnarePage() {
     handleListItemClick(fn.function.functionid)
   }
 
-  // The data call both header modals present as "current". Prefer the call this
-  // questionnaire actually resolved (datacallID covers every entry path,
-  // including URL deep links where no route state exists); fall back to the
-  // route/selected/latest chain during the pre-fetch window.
-
   // The questionnaire resolves its own call from route state / the URL, which
   // can differ from the global dashboard selection (e.g. opened on a system's
   // historical call while the dashboard aggregates the current year). The
@@ -1343,9 +1338,8 @@ export default function QuestionnarePage() {
             </Box>
           ) : (
             <>
-              {/* QuestionRadioGroup (not OptionCardList) so each option keeps
-                  its insight badges and the FIPS baseline treatment; the box
-                  key remounts the subtree on an out-of-band re-seed. */}
+              {/* The box key remounts the options on an out-of-band
+                  re-seed. */}
               <Box key={radioKey} sx={{ mb: 2 }}>
                 {renderRadioGroup(options)}
               </Box>
