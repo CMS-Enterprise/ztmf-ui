@@ -168,3 +168,106 @@ describe('autosave', () => {
     expect(saveDraftMock).not.toHaveBeenCalled()
   })
 })
+
+describe('declined draft guard', () => {
+  // Restores with nothing to apply, while the question is still loading, so
+  // the no-edits branch of the autosave effect has not run yet.
+  const restoreWhileLoading = async (
+    declined: boolean,
+    overrides: Partial<Args> = {}
+  ) => {
+    hasDeclinedDraftMock.mockResolvedValue(declined)
+    const hook = setup({ loadingQuestion: true, ...overrides })
+    let out: unknown = 'unset'
+    await act(async () => {
+      out = await hook.result.current.restore(
+        ctx,
+        [10, 11],
+        new AbortController().signal
+      )
+    })
+    return { ...hook, out }
+  }
+
+  it('asks the store about the question being restored when no draft loads', async () => {
+    const { out, result } = await restoreWhileLoading(true)
+    expect(out).toBeNull()
+    expect(hasDeclinedDraftMock).toHaveBeenCalledWith('u1', 7, 3, 2)
+    expect(result.current.status).toBe('idle')
+  })
+
+  it('does not ask about a declined draft when a usable draft loads', async () => {
+    loadDraftMock.mockResolvedValue({ selectQuestionOption: 11, notes: 'x' })
+    await restoreWhileLoading(true)
+    expect(hasDeclinedDraftMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps a declined draft when the fields match the server values', async () => {
+    const { rerender } = await restoreWhileLoading(true)
+    rerender({ ...baseArgs, loadingQuestion: false })
+    expect(clearDraftMock).not.toHaveBeenCalled()
+  })
+
+  it('clears the stored entry when nothing was declined and nothing was edited', async () => {
+    const { rerender } = await restoreWhileLoading(false)
+    rerender({ ...baseArgs, loadingQuestion: false })
+    expect(clearDraftMock).toHaveBeenCalledWith('u1', 7, 3, 2)
+  })
+
+  it('returns undefined when the load is aborted during the declined check', async () => {
+    const controller = new AbortController()
+    hasDeclinedDraftMock.mockImplementation(async () => {
+      controller.abort()
+      return true
+    })
+    const { result } = setup({ loadingQuestion: true })
+    let out: unknown = 'unset'
+    await act(async () => {
+      out = await result.current.restore(ctx, [10], controller.signal)
+    })
+    expect(out).toBeUndefined()
+  })
+
+  it('stops guarding once the next question restores with nothing declined', async () => {
+    const { result, rerender } = await restoreWhileLoading(true)
+    hasDeclinedDraftMock.mockResolvedValue(false)
+    const next = { ...ctx, questionId: 4 }
+    rerender({ ...baseArgs, ...next, loadingQuestion: true })
+    await act(async () => {
+      await result.current.restore(next, [10], new AbortController().signal)
+    })
+    rerender({ ...baseArgs, ...next, loadingQuestion: false })
+    expect(clearDraftMock).toHaveBeenCalledWith('u1', 7, 4, 2)
+  })
+
+  it('still removes a declined draft on an explicit clear, and stops guarding after', async () => {
+    const { result, rerender } = await restoreWhileLoading(true)
+    act(() => result.current.clear())
+    expect(clearDraftMock).toHaveBeenCalledTimes(1)
+    expect(clearDraftMock).toHaveBeenCalledWith('u1', 7, 3, 2)
+    // Settle the question so the no-edits branch runs; with the guard gone it
+    // clears again.
+    rerender({ ...baseArgs, loadingQuestion: false })
+    expect(clearDraftMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops guarding once an edit is saved over the declined entry', async () => {
+    const { result, rerender } = await restoreWhileLoading(true)
+    jest.useFakeTimers()
+    rerender({ ...baseArgs, notes: 'edited' })
+    await act(async () => {
+      jest.advanceTimersByTime(1000)
+    })
+    expect(saveDraftMock).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(result.current.status).toBe('saved'))
+    expect(clearDraftMock).not.toHaveBeenCalled()
+    // Reverting to the server values now clears this build's own draft.
+    rerender({ ...baseArgs })
+    expect(clearDraftMock).toHaveBeenCalledWith('u1', 7, 3, 2)
+  })
+
+  it('does not ask about a declined draft in a read-only session', async () => {
+    await restoreWhileLoading(true, { isReadOnly: true })
+    expect(hasDeclinedDraftMock).not.toHaveBeenCalled()
+  })
+})
