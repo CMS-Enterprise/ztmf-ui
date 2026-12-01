@@ -198,6 +198,42 @@ describe('buildQuestionCardState', () => {
       ).toBe(false)
     })
 
+    describe('on an open call where everything else allows Undo', () => {
+      const ready = { headUndoable: true, hasScore: true }
+
+      it.each([['none'], ['unconfirmed']] as const)(
+        "hides Undo when the answer is marked '%s'",
+        (carryState) => {
+          expect(build({ ...ready, carryState }).carryForward.showUndo).toBe(
+            false
+          )
+        }
+      )
+
+      it("shows Undo when the answer is marked 'updated'", () => {
+        expect(
+          build({ ...ready, carryState: 'updated' }).carryForward.showUndo
+        ).toBe(true)
+      })
+    })
+
+    it('hides Undo when only the notes were edited', () => {
+      expect(
+        build({
+          carryState: 'updated',
+          headUndoable: true,
+          notes: 'Edited.',
+        }).carryForward.showUndo
+      ).toBe(false)
+    })
+
+    it('hides Confirm when only the answer was changed', () => {
+      expect(
+        build({ carryState: 'unconfirmed', selectQuestionOption: 11 })
+          .carryForward.showConfirm
+      ).toBe(false)
+    })
+
     it('shows neither button on a read-only session', () => {
       expect(
         build({ carryState: 'unconfirmed', isReadOnly: true }).carryForward
@@ -256,6 +292,15 @@ describe('buildQuestionCardState', () => {
       const { nav } = build({ stepFunctionId: [2], selectedFunctionId: 2 })
       expect(nav.isLastQuestion).toBe(true)
       expect(nav.previousDisabled).toBe(true)
+    })
+
+    it('treats an empty walk as neither first nor last', () => {
+      // Pins current behavior only. The page shows a "no questions" message
+      // instead of the card when there are no questions, and the card shows
+      // a spinner in place of the nav row while questions load.
+      const { nav } = build({ stepFunctionId: [] })
+      expect(nav.isLastQuestion).toBe(false)
+      expect(nav.previousDisabled).toBe(false)
     })
 
     it.each([
