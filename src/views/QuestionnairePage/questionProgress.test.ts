@@ -99,6 +99,26 @@ describe('buildQuestionProgress', () => {
     expect(p.totalAnswered).toBe(1)
   })
 
+  it('skips a row with no functionoption, since it cannot be tied to a question', () => {
+    const { functionoption: _, ...orphan } = row(1, 'done')
+    const p = build(scores(orphan))
+    expect(p.answeredFunctionIds.size).toBe(0)
+    expect(p.totalAnswered).toBe(0)
+  })
+
+  it('handles a questionnaire with no pillars', () => {
+    const p = buildQuestionProgress({
+      categories: [],
+      questionScores: {},
+      scoreByFunction: {},
+      isOpenCall: true,
+      selectedFunctionId: 1,
+    })
+    expect(p.totalQuestions).toBe(0)
+    expect(p.totalAnswered).toBe(0)
+    expect(p.currentCategory).toBeUndefined()
+  })
+
   it('counts the answers each pillar still needs confirmed', () => {
     const p = build(
       scores(row(1, 'not_started'), row(2, 'not_started'), row(3, 'done'))

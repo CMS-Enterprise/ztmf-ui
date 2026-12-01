@@ -10,8 +10,9 @@ import type { QuestionScores } from '@/types'
 type Args = Parameters<typeof buildQuestionCardState>[0]
 
 /**
- * A saved, unedited answer on the middle question of an open call, with
- * nothing pending. Each test changes only what its rule reads.
+ * An unedited answer on the middle question of an open call, with nothing
+ * pending. carryState 'none' on an open call means the saved row has no
+ * status (older API). Each test changes only what its rule reads.
  */
 const base: Args = {
   isReadOnly: false,
@@ -76,8 +77,12 @@ describe('buildQuestionCardState', () => {
       expect(build({ notePrompt: '' }).footer.prompt).toBe(DEFAULT_NOTES_PROMPT)
     })
 
-    it('drops the count on a read-only session', () => {
-      expect(build({ isReadOnly: true }).footer.count).toBeUndefined()
+    it('keeps the prompt but drops the count on a read-only session', () => {
+      expect(build({ isReadOnly: true }).footer).toEqual({
+        showAiBadge: false,
+        prompt: 'Describe your inventory.',
+        count: undefined,
+      })
     })
 
     it('leaves prompt and count to the justification field', () => {
@@ -92,10 +97,30 @@ describe('buildQuestionCardState', () => {
       )
     })
 
-    it('hides the AI badge with no answer selected', () => {
+    it('hides the AI badge with no answer selected, even if a row sits at -1', () => {
+      // Defensive guard: no real row is keyed -1, but the badge must not
+      // read one if it ever shows up.
       expect(
-        build({ selectQuestionOption: -1, questionScores: { 10: aiRow } })
+        build({ selectQuestionOption: -1, questionScores: { [-1]: aiRow } })
           .footer.showAiBadge
+      ).toBe(false)
+    })
+
+    it('follows the selected option, not the one the question loaded with', () => {
+      expect(
+        build({ selectQuestionOption: 11, questionScores: { 10: aiRow } })
+          .footer.showAiBadge
+      ).toBe(false)
+      expect(
+        build({ selectQuestionOption: 11, questionScores: { 11: aiRow } })
+          .footer.showAiBadge
+      ).toBe(true)
+    })
+
+    it('hides the AI badge when the selected answer has hand-written notes', () => {
+      const humanRow = { notes_is_ai_summary: false } as QuestionScores
+      expect(
+        build({ questionScores: { 10: humanRow } }).footer.showAiBadge
       ).toBe(false)
     })
   })
@@ -148,6 +173,31 @@ describe('buildQuestionCardState', () => {
       ).toBe(false)
     })
 
+    it('offers Undo on a closed call, where there is no carried-forward state', () => {
+      expect(
+        build({ isOpenCall: false, carryState: 'none', headUndoable: true })
+          .carryForward.showUndo
+      ).toBe(true)
+    })
+
+    it('hides Undo when the server says the latest change cannot be undone', () => {
+      expect(
+        build({ carryState: 'updated', headUndoable: false }).carryForward
+          .showUndo
+      ).toBe(false)
+    })
+
+    it.each([
+      ['the session is read-only', { isReadOnly: true }],
+      ['a prior-response review is open', { priorReviewBlocked: true }],
+      ['the question has no saved answer row', { hasScore: false }],
+    ])('hides Undo when %s', (_, over) => {
+      expect(
+        build({ carryState: 'updated', headUndoable: true, ...over })
+          .carryForward.showUndo
+      ).toBe(false)
+    })
+
     it('shows neither button on a read-only session', () => {
       expect(
         build({ carryState: 'unconfirmed', isReadOnly: true }).carryForward
@@ -188,8 +238,24 @@ describe('buildQuestionCardState', () => {
       expect(nav.navHint).toBe('')
     })
 
+    it('keeps the Next hint in the middle of a closed call', () => {
+      expect(build({ isOpenCall: false }).nav.navHint).toBe(NEXT_HINT_MSG)
+    })
+
     it('drops the hint on a read-only session', () => {
       expect(build({ isReadOnly: true }).nav.navHint).toBe('')
+    })
+
+    it('drops the hint on the last question of a read-only session', () => {
+      expect(
+        build({ selectedFunctionId: 3, isReadOnly: true }).nav.navHint
+      ).toBe('')
+    })
+
+    it('treats a one-question walk as both first and last', () => {
+      const { nav } = build({ stepFunctionId: [2], selectedFunctionId: 2 })
+      expect(nav.isLastQuestion).toBe(true)
+      expect(nav.previousDisabled).toBe(true)
     })
 
     it.each([
