@@ -18,9 +18,6 @@ import {
   ERROR_MESSAGES,
   MAX_QUESTIONNAIRE_NOTES_LENGTH,
   CONFIRMATION_MESSAGE_QUESTION,
-  NOTES_UPDATE_REQUIRED_MSG,
-  COMPLETE_HINT_MSG,
-  NEXT_HINT_MSG,
 } from '@/constants'
 import { isAuthHandled, notify } from '@/utils/notify'
 import { useFismaSystems } from '@/utils/fismaSystems'
@@ -45,9 +42,7 @@ import {
 import Button from '@mui/material/Button'
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import ScoreDiffModal from '@/components/ScoreDiffModal/ScoreDiffModal'
-import EvidenceNotesField, {
-  DEFAULT_NOTES_PROMPT,
-} from './components/EvidenceNotesField'
+import EvidenceNotesField from './components/EvidenceNotesField'
 import NotesFooter from './components/NotesFooter'
 import CarryForwardStrip from './components/CarryForwardStrip'
 import DraftStatusAlert from './components/DraftStatusAlert'
@@ -55,11 +50,10 @@ import QuestionNavFooter from './components/QuestionNavFooter'
 import { useContextProp } from '../Title/Context'
 import { isAdmin, isReadOnlyAdmin, hasSystemAccess } from '@/utils/userRoles'
 import AnswerHistoryPanel, { UndoAnswerButton } from './AnswerHistoryPanel'
-import { canUndoAnswer, undoPreview } from './undoState'
+import { undoPreview } from './undoState'
 import { useAnswerHistory } from './useAnswerHistory'
 import {
   carryForwardState,
-  canConfirmCarryForward,
   buildScoreByFunction,
   type ConfirmSummaryEntry,
 } from './confirmState'
@@ -73,10 +67,7 @@ import {
   buildInsightJustification,
   priorResponseFor,
 } from './JustificationField/justificationContext'
-import {
-  shouldPersistResponse,
-  needsNotesUpdateForChoiceChange,
-} from './saveGuard'
+import { shouldPersistResponse } from './saveGuard'
 import { buildQuestionNav, indexQuestionsByFunction } from './helpers'
 // Aliased because a local state variable named `datacall` shadows the type.
 import type { datacall as Datacall } from '@/types'
@@ -92,6 +83,7 @@ import { usePriorReview } from './usePriorReview'
 import { useAnswerActions } from './useAnswerActions'
 import { deriveScoreSelection, shouldReseedAnswer } from './scoreSelection'
 import { buildQuestionProgress } from './questionProgress'
+import { buildQuestionCardState } from './questionCardState'
 import {
   toSlug,
   encodeDatacallSlug,
@@ -541,20 +533,6 @@ export default function QuestionnarePage() {
   const currentSavedScore =
     initQuestionChoice !== -1 ? questionScores[initQuestionChoice] : undefined
   const currentCarryState = carryForwardState(currentSavedScore, isOpenCall)
-  // Any deviation from the seeded answer/notes: the edit is the explicit act,
-  // and Next saves it (flipping status server-side), so both the Confirm and
-  // Undo buttons yield to avoid two visible paths to the same write. Hoisted
-  // so they cannot drift; deliberately NOT the variants elsewhere in this file
-  // that also fold in priorReviewNeedsSave.
-  const answerDirty =
-    selectQuestionOption !== initQuestionChoice || notes !== initNotes
-  const priorReviewBlocked = priorReview.blocked
-  const showConfirmButton = canConfirmCarryForward({
-    state: currentCarryState,
-    dirty: answerDirty,
-    isReadOnly,
-    priorReviewBlocked,
-  })
   // Answer history and undo (ztmf-misc#392). The hook owns the drawer state
   // and both requests, so this page adds none of its own.
   const answerHistory = useAnswerHistory({
@@ -570,20 +548,6 @@ export default function QuestionnarePage() {
   // The head revision and the one below it: head.prev is what an undo restores,
   // and the earlier row's createdat is when that value was saved.
   const [undoTarget, undoPrior] = answerHistory.history.data?.revisions ?? []
-  const showUndoButton = canUndoAnswer({
-    headUndoable: answerHistory.head?.undoable ?? false,
-    state: currentCarryState,
-    dirty: answerDirty,
-    isReadOnly,
-    hasScore: scoreid !== 0,
-    priorReviewBlocked,
-    isOpenCall,
-  })
-  // Derived from the button so the sentence and the action it describes cannot
-  // drift apart. !currentPriorResponse suppresses it on insights questions,
-  // where the card owns the explanation - a resolved review unblocks the
-  // button, so nothing else would.
-  const showCarryForwardHelper = showConfirmButton && !currentPriorResponse
   const actions = useAnswerActions({
     system,
     datacallID,
@@ -1123,6 +1087,26 @@ export default function QuestionnarePage() {
     isOpenCall,
     selectedFunctionId: selectedIndex,
   })
+  const card = buildQuestionCardState({
+    isReadOnly,
+    isOpenCall,
+    insightsPending,
+    hasJustificationContext,
+    hasPriorResponse: Boolean(currentPriorResponse),
+    notePrompt,
+    notes,
+    initNotes,
+    selectQuestionOption,
+    initQuestionChoice,
+    questionScores,
+    carryState: currentCarryState,
+    priorReviewBlocked: priorReview.blocked,
+    headUndoable: answerHistory.head?.undoable ?? false,
+    hasScore: scoreid !== 0,
+    selectedFunctionId: selectedIndex,
+    stepFunctionId,
+  })
+  const { isLastQuestion } = card.nav
 
   // Leaving the question would drop an edit: a changed answer or notes, or a
   // resolved prior-response review that still has to be saved. Moving away
@@ -1186,31 +1170,6 @@ export default function QuestionnarePage() {
     handleListItemClick(fn.function.functionid)
   }
 
-  // Inline validation: when the user has flipped their answer without
-  // substantially editing the notes, we block the save (Next button) and
-  // surface the reason under the notes field. See saveGuard.ts for the rule.
-  const needsNotesUpdate = needsNotesUpdateForChoiceChange({
-    selectQuestionOption,
-    initQuestionChoice,
-    notes,
-    initNotes,
-  })
-  // Hoisted so the button's label, its click handler, and the helper sentence
-  // below cannot disagree about which question is last.
-  const isLastQuestion =
-    selectedIndex === stepFunctionId[stepFunctionId.length - 1]
-  // The forward button's hint, empty wherever it would misstate the behavior.
-  // A read-only session never saves, so neither variant applies. Complete's
-  // wording holds only on an open call - a closed call keeps the old wrap-around
-  // to question 1 instead of saving and summarizing. Next is unconditional
-  // because it behaves the same on open and closed calls.
-  const navHintMsg = isReadOnly
-    ? ''
-    : !isLastQuestion
-      ? NEXT_HINT_MSG
-      : isOpenCall
-        ? COMPLETE_HINT_MSG
-        : ''
   // The data call both header modals present as "current". Prefer the call this
   // questionnaire actually resolved (datacallID covers every entry path,
   // including URL deep links where no route state exists); fall back to the
@@ -1390,7 +1349,7 @@ export default function QuestionnarePage() {
               <Box key={radioKey} sx={{ mb: 2 }}>
                 {renderRadioGroup(options)}
               </Box>
-              {hasJustificationContext ? (
+              {card.notesField === 'justification' ? (
                 // Carried-forward prior response and/or an Insights
                 // suggestion exist: render the review-aware justification
                 // editor. It owns its own label, char counter, and (for
@@ -1411,10 +1370,8 @@ export default function QuestionnarePage() {
                   priorReviewState={priorReviewState}
                   onPriorReview={priorReview.update}
                   disabled={isReadOnly}
-                  error={needsNotesUpdate}
-                  helperText={
-                    needsNotesUpdate ? NOTES_UPDATE_REQUIRED_MSG : undefined
-                  }
+                  error={card.needsNotesUpdate}
+                  helperText={card.notesError}
                   maxLength={MAX_QUESTIONNAIRE_NOTES_LENGTH}
                 />
               ) : (
@@ -1426,39 +1383,25 @@ export default function QuestionnarePage() {
                   }}
                   notePrompt={notePrompt}
                   disabled={isReadOnly}
-                  errorText={
-                    needsNotesUpdate ? NOTES_UPDATE_REQUIRED_MSG : undefined
-                  }
+                  errorText={card.notesError}
                 />
               )}
               {/* JustificationField renders its own prompt and counter. */}
               <NotesFooter
-                showAiBadge={
-                  selectQuestionOption >= 0 &&
-                  questionScores[selectQuestionOption]?.notes_is_ai_summary ===
-                    true
-                }
-                prompt={
-                  hasJustificationContext
-                    ? undefined
-                    : notePrompt || DEFAULT_NOTES_PROMPT
-                }
-                count={
-                  hasJustificationContext || isReadOnly
-                    ? undefined
-                    : notes.length
-                }
+                showAiBadge={card.footer.showAiBadge}
+                prompt={card.footer.prompt}
+                count={card.footer.count}
               />
               <CarryForwardStrip
                 state={currentCarryState}
-                showConfirm={showConfirmButton}
+                showConfirm={card.carryForward.showConfirm}
                 confirming={actions.confirming}
                 onConfirm={actions.confirm}
-                showHelper={showCarryForwardHelper}
+                showHelper={card.carryForward.showHelper}
                 // Hidden while the form is dirty: undoing saved state under
                 // unsaved edits would discard them silently.
                 undo={
-                  showUndoButton &&
+                  card.carryForward.showUndo &&
                   answerHistory.head && (
                     <UndoAnswerButton
                       head={answerHistory.head}
@@ -1473,7 +1416,9 @@ export default function QuestionnarePage() {
                   )
                 }
               />
-              {!isReadOnly && <DraftStatusAlert status={draftStatus} />}
+              {card.showDraftStatus && (
+                <DraftStatusAlert status={draftStatus} />
+              )}
               <AnswerHistoryPanel
                 open={answerHistory.open}
                 onClose={answerHistory.closeHistory}
@@ -1482,10 +1427,10 @@ export default function QuestionnarePage() {
                 isError={answerHistory.history.isError}
                 isUndoing={answerHistory.undo.isPending}
                 onUndo={actions.undo}
-                canUndo={showUndoButton}
+                canUndo={card.carryForward.showUndo}
               />
               <QuestionNavFooter
-                previousDisabled={selectedIndex === stepFunctionId[0]}
+                previousDisabled={card.nav.previousDisabled}
                 onPrevious={handlePreviousClick}
                 saveIndicator={{
                   lastSavedAt,
@@ -1496,12 +1441,10 @@ export default function QuestionnarePage() {
                 onViewHistory={
                   answerHistory.head ? answerHistory.openHistory : undefined
                 }
-                nextDisabled={
-                  needsNotesUpdate || insightsPending || priorReview.blocked
-                }
+                nextDisabled={card.nav.nextDisabled}
                 onNext={handleNextClick}
-                nextLabel={isLastQuestion ? 'Complete' : 'Next question >'}
-                navHint={navHintMsg}
+                nextLabel={card.nav.nextLabel}
+                navHint={card.nav.navHint}
               />
             </>
           )}
