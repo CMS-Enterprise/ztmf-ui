@@ -71,6 +71,22 @@ type UseAnswerActionsArgs = {
  * click works with the answer, system and data call that were on screen when
  * it happened.
  *
+ * @param args - The question on screen and what the actions need to act on it.
+ * @param args.system - The system on screen.
+ * @param args.datacallID - The data call on screen.
+ * @param args.questionId - The functionid of the question on screen.
+ * @param args.isReadOnly - The session can't save.
+ * @param args.isOpenCall - The data call is still open.
+ * @param args.currentSavedScore - The saved row behind the question, if any.
+ * @param args.answer - The answer as edited and the values it was seeded with.
+ * @param args.optionIds - Reads the question's option ids when Complete runs.
+ * @param args.reseed - Sets the seeded answer from a fresh read of the scores.
+ * @param args.priorReview - Whether a resolved review still needs saving, and how to clear it.
+ * @param args.draft - Clears the draft after a save.
+ * @param args.scores - Rereads the scores and records the last-saved time.
+ * @param args.answerHistory - The answer-history hook's result, for Undo.
+ * @param args.categories - The pillars and questions, for the Complete summary.
+ * @param args.scoreByFunction - Saved rows by functionid, the summary's fallback.
  * @returns `confirm` for the "Confirm this answer is still accurate" button,
  *   with `confirming` while it runs; and `saveResponse`, which writes the
  *   answer when it changed, or confirms it when only a required prior-response

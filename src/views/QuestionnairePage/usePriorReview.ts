@@ -32,6 +32,18 @@ type UsePriorReviewArgs = {
  * or dismissing cannot be reset by the notes change it causes, but a new
  * question, a status change or a re-seed of the notes can.
  *
+ * @param args - The context on screen and the answer's edited and seeded values.
+ * @param args.justificationContextId - The system x data call x question on screen.
+ * @param args.loadedResponseContextId - The context the answer was last seeded for.
+ * @param args.loadingQuestion - The question is still loading.
+ * @param args.priorResponse - Last year's answer for this question, if any.
+ * @param args.isReadOnly - The session can't save, so no review is required.
+ * @param args.questionScores - Saved rows keyed by option id.
+ * @param args.selectQuestionOption - The selected option id, -1 if none.
+ * @param args.initQuestionChoice - The option id the question was seeded with.
+ * @param args.notes - The notes on screen.
+ * @param args.initNotes - The notes the question was seeded with.
+ * @param args.draftStatus - Whether a draft was restored, which skips the review.
  * @returns `state`; `needsSave`, which marks a resolved required review as an
  *   unsaved current-call action even when the resulting text is identical to
  *   the seeded response; `blocked`, true while the review is pending or not
