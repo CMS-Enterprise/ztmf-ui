@@ -1,6 +1,5 @@
 import * as React from 'react'
 import Box from '@mui/material/Box'
-import Typography from '@mui/material/Typography'
 import { useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Spinner } from '@cmsgov/design-system'
@@ -9,24 +8,12 @@ import Alert from '@mui/material/Alert'
 import BreadCrumbs from '@/components/BreadCrumbs/BreadCrumbs'
 import PageHeader from '@/components/ui/PageHeader'
 import DatacallContextCard from '@/components/DatacallContextCard/DatacallContextCard'
-import {
-  FismaQuestion,
-  FismaSystemType,
-  QuestionChoice,
-  QuestionScores,
-} from '@/types'
+import { FismaQuestion, FismaSystemType } from '@/types'
 import { Container } from '@mui/system'
 import axiosInstance from '@/axiosConfig'
 import { apiPaths } from '@/api/keys'
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom'
-import {
-  ERROR_MESSAGES,
-  MAX_QUESTIONNAIRE_NOTES_LENGTH,
-  CONFIRMATION_MESSAGE_QUESTION,
-  NOTES_UPDATE_REQUIRED_MSG,
-  COMPLETE_HINT_MSG,
-  NEXT_HINT_MSG,
-} from '@/constants'
+import { ERROR_MESSAGES, CONFIRMATION_MESSAGE_QUESTION } from '@/constants'
 import { isAuthHandled, notify } from '@/utils/notify'
 import { useFismaSystems } from '@/utils/fismaSystems'
 import { useSystemInsights } from '@/utils/insights'
@@ -50,58 +37,37 @@ import {
 import Button from '@mui/material/Button'
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import ScoreDiffModal from '@/components/ScoreDiffModal/ScoreDiffModal'
-import EvidenceNotesField, {
-  DEFAULT_NOTES_PROMPT,
-} from './components/EvidenceNotesField'
-import NotesFooter from './components/NotesFooter'
-import CarryForwardStrip from './components/CarryForwardStrip'
-import DraftStatusAlert from './components/DraftStatusAlert'
-import QuestionNavFooter from './components/QuestionNavFooter'
 import { useContextProp } from '../Title/Context'
 import { isAdmin, isReadOnlyAdmin, hasSystemAccess } from '@/utils/userRoles'
-import AnswerHistoryPanel, { UndoAnswerButton } from './AnswerHistoryPanel'
-import { canUndoAnswer, undoPreview } from './undoState'
+import { undoPreview } from './undoState'
 import { useAnswerHistory } from './useAnswerHistory'
 import {
   carryForwardState,
-  isQuestionComplete,
-  canConfirmCarryForward,
   buildScoreByFunction,
   type ConfirmSummaryEntry,
 } from './confirmState'
 import ConfirmSummaryDialog from './ConfirmSummaryDialog'
-import InsightsPanel from './InsightsPanel/InsightsPanel'
-import FipsBaselineStrip from './FipsBaselineStrip'
 import { resolveFipsBaseline } from './fipsBaseline'
-import QuestionRadioGroup from './QuestionRadioGroup'
-import JustificationField from './JustificationField/JustificationField'
 import {
   buildInsightJustification,
   priorResponseFor,
 } from './JustificationField/justificationContext'
-import {
-  shouldPersistResponse,
-  needsNotesUpdateForChoiceChange,
-} from './saveGuard'
-import {
-  addSpace,
-  buildQuestionNav,
-  indexQuestionsByFunction,
-  type Category,
-} from './helpers'
+import { shouldPersistResponse } from './saveGuard'
+import { buildQuestionNav, indexQuestionsByFunction } from './helpers'
 // Aliased because a local state variable named `datacall` shadows the type.
 import type { datacall as Datacall } from '@/types'
 import ClosedDatacallBanner from './components/ClosedDatacallBanner'
 import PillarRail from './components/PillarRail'
-import QuestionHeading from './components/QuestionHeading'
+import QuestionCard from './components/QuestionCard'
 import SectionRail from './components/SectionRail'
 import QuestionnaireProgress from './components/QuestionnaireProgress'
-import Card from '@/components/ui/Card'
 import { useQuestionDraft } from './useQuestionDraft'
 import { useScoresReread } from './useScoresReread'
 import { usePriorReview } from './usePriorReview'
 import { useAnswerActions } from './useAnswerActions'
 import { deriveScoreSelection, shouldReseedAnswer } from './scoreSelection'
+import { buildQuestionProgress } from './questionProgress'
+import { buildQuestionCardState } from './questionCardState'
 import {
   toSlug,
   encodeDatacallSlug,
@@ -226,28 +192,9 @@ export default function QuestionnarePage() {
     setSelectQuestionOption(Number(event.target.value))
     draft.markEdited()
   }
-  const renderRadioGroup = (options: QuestionChoice[]) => {
-    // Native-radio group (see QuestionRadioGroup) rather than CMSDS ChoiceList:
-    // it carries the same option insight badges plus the FIPS baseline treatment
-    // (per-option warn styling, divider, above-baseline badge/notice) that a flat
-    // ChoiceList can't express.
-    //
-    // The FIPS baseline (a federal-wide concept) comes from the system record via
-    // fipsBaseline, so it renders for every OpDiv. showInsightBadges suppresses
-    // only the Insights option chips for OpDivs without Insights.
-    return (
-      <QuestionRadioGroup
-        options={options}
-        name="radio-choices"
-        selectedValue={selectQuestionOption}
-        onChange={handleChoiceChange}
-        disabled={isReadOnly}
-        insight={currentInsight}
-        baseline={fipsBaseline}
-        showInsightBadges={showCmsInsights}
-        viewedDatacall={datacall}
-      />
-    )
+  const handleNotesChange = (value: string) => {
+    setNotes(value)
+    draft.markEdited()
   }
 
   const navigate = useNavigate()
@@ -551,20 +498,6 @@ export default function QuestionnarePage() {
   const currentSavedScore =
     initQuestionChoice !== -1 ? questionScores[initQuestionChoice] : undefined
   const currentCarryState = carryForwardState(currentSavedScore, isOpenCall)
-  // Any deviation from the seeded answer/notes: the edit is the explicit act,
-  // and Next saves it (flipping status server-side), so both the Confirm and
-  // Undo buttons yield to avoid two visible paths to the same write. Hoisted
-  // so they cannot drift; deliberately NOT the variants elsewhere in this file
-  // that also fold in priorReviewNeedsSave.
-  const answerDirty =
-    selectQuestionOption !== initQuestionChoice || notes !== initNotes
-  const priorReviewBlocked = priorReview.blocked
-  const showConfirmButton = canConfirmCarryForward({
-    state: currentCarryState,
-    dirty: answerDirty,
-    isReadOnly,
-    priorReviewBlocked,
-  })
   // Answer history and undo (ztmf-misc#392). The hook owns the drawer state
   // and both requests, so this page adds none of its own.
   const answerHistory = useAnswerHistory({
@@ -580,20 +513,6 @@ export default function QuestionnarePage() {
   // The head revision and the one below it: head.prev is what an undo restores,
   // and the earlier row's createdat is when that value was saved.
   const [undoTarget, undoPrior] = answerHistory.history.data?.revisions ?? []
-  const showUndoButton = canUndoAnswer({
-    headUndoable: answerHistory.head?.undoable ?? false,
-    state: currentCarryState,
-    dirty: answerDirty,
-    isReadOnly,
-    hasScore: scoreid !== 0,
-    priorReviewBlocked,
-    isOpenCall,
-  })
-  // Derived from the button so the sentence and the action it describes cannot
-  // drift apart. !currentPriorResponse suppresses it on insights questions,
-  // where the card owns the explanation - a resolved review unblocks the
-  // button, so nothing else would.
-  const showCarryForwardHelper = showConfirmButton && !currentPriorResponse
   const actions = useAnswerActions({
     system,
     datacallID,
@@ -1114,50 +1033,45 @@ export default function QuestionnarePage() {
       </>
     )
   }
-  // Derived values used in the render block. Plain const (not useMemo)
-  // because they sit below the early returns above; useMemo here would
-  // violate React's rules-of-hooks ordering. Cheap O(n) over the pillar
-  // list, which has < 10 elements.
-  const totalQuestions = categories.reduce((acc, p) => acc + p.steps.length, 0)
-  // Completion requires more than an answer row on an open call: a
-  // carried-forward `not_started` row stays incomplete until it is confirmed
-  // or edited. Closed calls and pre-status responses preserve the legacy
-  // row-presence behavior through isQuestionComplete.
-  const answeredFunctionIds = new Set<number>()
-  for (const id in questionScores) {
-    const row = questionScores[Number(id)] as QuestionScores & {
-      functionoption?: { functionid?: number }
-    }
-    const fid = row.functionoption?.functionid
-    if (typeof fid === 'number' && isQuestionComplete(row, isOpenCall)) {
-      answeredFunctionIds.add(fid)
-    }
-  }
-  const answeredCountInCategory = (cat: Category): number =>
-    cat.steps.reduce(
-      (acc, s) =>
-        answeredFunctionIds.has(s.function.functionid) ? acc + 1 : acc,
-      0
-    )
-  // Score history can include functions that are no longer applicable after an
-  // environment or scope change. Count only the same category steps used by
-  // totalQuestions so the top progress numerator cannot exceed its denominator.
-  const totalAnswered = categories.reduce(
-    (acc, cat) => acc + answeredCountInCategory(cat),
-    0
-  )
-  const currentCategory = categories.find((c) =>
-    c.steps.some((s) => s.function.functionid === selectedIndex)
-  )
-  const currentCategoryName = currentCategory?.name ?? ''
-  const currentFunctionIndex = currentCategory
-    ? currentCategory.steps.findIndex(
-        (s) => s.function.functionid === selectedIndex
-      )
-    : 0
-  const currentFunctionName = currentCategory?.steps[currentFunctionIndex]
-    ? addSpace(currentCategory.steps[currentFunctionIndex].function.function)
-    : ''
+  // Below the early returns, so this is a plain call rather than a memo.
+  const {
+    totalQuestions,
+    totalAnswered,
+    answeredFunctionIds,
+    answeredCountInCategory,
+    toConfirmCountInCategory,
+    carryStateFor,
+    currentCategory,
+    currentCategoryName,
+    currentFunctionIndex,
+    currentFunctionName,
+  } = buildQuestionProgress({
+    categories,
+    questionScores,
+    scoreByFunction,
+    isOpenCall,
+    selectedFunctionId: selectedIndex,
+  })
+  const card = buildQuestionCardState({
+    isReadOnly,
+    isOpenCall,
+    insightsPending,
+    hasJustificationContext,
+    hasPriorResponse: Boolean(currentPriorResponse),
+    notePrompt,
+    notes,
+    initNotes,
+    selectQuestionOption,
+    initQuestionChoice,
+    questionScores,
+    carryState: currentCarryState,
+    priorReviewBlocked: priorReview.blocked,
+    headUndoable: answerHistory.head?.undoable ?? false,
+    hasScore: scoreid !== 0,
+    selectedFunctionId: selectedIndex,
+    stepFunctionId,
+  })
+  const { isLastQuestion } = card.nav
 
   // Leaving the question would drop an edit: a changed answer or notes, or a
   // resolved prior-response review that still has to be saved. Moving away
@@ -1220,36 +1134,6 @@ export default function QuestionnarePage() {
     )
     handleListItemClick(fn.function.functionid)
   }
-
-  // Inline validation: when the user has flipped their answer without
-  // substantially editing the notes, we block the save (Next button) and
-  // surface the reason under the notes field. See saveGuard.ts for the rule.
-  const needsNotesUpdate = needsNotesUpdateForChoiceChange({
-    selectQuestionOption,
-    initQuestionChoice,
-    notes,
-    initNotes,
-  })
-  // Hoisted so the button's label, its click handler, and the helper sentence
-  // below cannot disagree about which question is last.
-  const isLastQuestion =
-    selectedIndex === stepFunctionId[stepFunctionId.length - 1]
-  // The forward button's hint, empty wherever it would misstate the behavior.
-  // A read-only session never saves, so neither variant applies. Complete's
-  // wording holds only on an open call - a closed call keeps the old wrap-around
-  // to question 1 instead of saving and summarizing. Next is unconditional
-  // because it behaves the same on open and closed calls.
-  const navHintMsg = isReadOnly
-    ? ''
-    : !isLastQuestion
-      ? NEXT_HINT_MSG
-      : isOpenCall
-        ? COMPLETE_HINT_MSG
-        : ''
-  // The data call both header modals present as "current". Prefer the call this
-  // questionnaire actually resolved (datacallID covers every entry path,
-  // including URL deep links where no route state exists); fall back to the
-  // route/selected/latest chain during the pre-fetch window.
 
   // The questionnaire resolves its own call from route state / the URL, which
   // can differ from the global dashboard selection (e.g. opened on a system's
@@ -1375,196 +1259,92 @@ export default function QuestionnarePage() {
           categories={categories}
           currentCategoryName={currentCategoryName}
           answeredCountInCategory={answeredCountInCategory}
-          // Cross-pillar confirmation visibility: every pillar shows how many
-          // carried-forward answers still need confirming, so the remaining
-          // work is scannable without paging section by section. Same
-          // classification the section rail's per-question markers use.
-          toConfirmCountInCategory={(cat) =>
-            cat.steps.reduce(
-              (acc, s) =>
-                carryForwardState(
-                  scoreByFunction[s.function.functionid],
-                  isOpenCall
-                ) === 'unconfirmed'
-                  ? acc + 1
-                  : acc,
-              0
-            )
-          }
+          toConfirmCountInCategory={toConfirmCountInCategory}
           onPillarClick={(category) => {
             const first = category.steps[0]
             if (first) navigateToFunction(category.name, first)
           }}
         />
-        <Card sx={{ p: 3 }}>
-          <QuestionHeading
-            pillar={currentCategoryName}
-            functionName={currentFunctionName}
-            current={currentFunctionIndex + 1}
-            total={currentCategory?.steps.length ?? 0}
-            question={question}
-            description={description}
-          />
-          {insightsPending && (
-            <Typography
-              role="status"
-              variant="caption"
-              sx={{ color: 'text.secondary' }}
-            >
-              Checking for prior responses...
-            </Typography>
-          )}
-          {fipsBaseline && <FipsBaselineStrip {...fipsBaseline} />}
-          {showInsights && currentInsight && (
-            <InsightsPanel
-              payload={currentInsight}
-              questionId={currentDatabaseQuestionId}
-            />
-          )}
-          {loadingQuestion ? (
-            <Box
-              sx={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                py: 4,
-              }}
-            >
-              <Spinner size="big" />
-            </Box>
-          ) : (
-            <>
-              {/* QuestionRadioGroup (not OptionCardList) so each option keeps
-                  its insight badges and the FIPS baseline treatment; the box
-                  key remounts the subtree on an out-of-band re-seed. */}
-              <Box key={radioKey} sx={{ mb: 2 }}>
-                {renderRadioGroup(options)}
-              </Box>
-              {hasJustificationContext ? (
-                // Carried-forward prior response and/or an Insights
-                // suggestion exist: render the review-aware justification
-                // editor. It owns its own label, char counter, and (for
-                // CMS calls) the suggestion card.
-                <JustificationField
-                  key={justificationContextId}
-                  contextId={justificationContextId}
-                  label={notePrompt || 'Justification'}
-                  value={notes}
-                  onChange={(value) => {
-                    setNotes(value)
-                    draft.markEdited()
-                  }}
-                  insight={currentInsight}
-                  priorResponse={currentPriorResponse}
-                  showInsightSuggestion={showCmsInsights}
-                  viewedDatacall={datacall}
-                  priorReviewState={priorReviewState}
-                  onPriorReview={priorReview.update}
-                  disabled={isReadOnly}
-                  error={needsNotesUpdate}
-                  helperText={
-                    needsNotesUpdate ? NOTES_UPDATE_REQUIRED_MSG : undefined
-                  }
-                  maxLength={MAX_QUESTIONNAIRE_NOTES_LENGTH}
-                />
-              ) : (
-                <EvidenceNotesField
-                  value={notes}
-                  onChange={(value) => {
-                    setNotes(value)
-                    draft.markEdited()
-                  }}
-                  notePrompt={notePrompt}
-                  disabled={isReadOnly}
-                  errorText={
-                    needsNotesUpdate ? NOTES_UPDATE_REQUIRED_MSG : undefined
-                  }
-                />
-              )}
-              {/* JustificationField renders its own prompt and counter. */}
-              <NotesFooter
-                showAiBadge={
-                  selectQuestionOption >= 0 &&
-                  questionScores[selectQuestionOption]?.notes_is_ai_summary ===
-                    true
+        <QuestionCard
+          view={card}
+          heading={{
+            pillar: currentCategoryName,
+            functionName: currentFunctionName,
+            current: currentFunctionIndex + 1,
+            total: currentCategory?.steps.length ?? 0,
+            question,
+            description,
+          }}
+          loading={loadingQuestion}
+          readOnly={isReadOnly}
+          fipsBaseline={fipsBaseline}
+          viewedDatacall={datacall}
+          insights={{
+            pending: insightsPending,
+            current: currentInsight,
+            questionId: currentDatabaseQuestionId,
+            enabled: showCmsInsights,
+            showPanel: showInsights,
+          }}
+          answer={{
+            radioKey,
+            options,
+            selected: selectQuestionOption,
+            onChange: handleChoiceChange,
+          }}
+          notes={{
+            value: notes,
+            onChange: handleNotesChange,
+            prompt: notePrompt,
+          }}
+          justification={{
+            contextId: justificationContextId,
+            priorResponse: currentPriorResponse,
+            reviewState: priorReviewState,
+            onReview: priorReview.update,
+          }}
+          carryForward={{
+            state: currentCarryState,
+            confirming: actions.confirming,
+            onConfirm: actions.confirm,
+            undo: answerHistory.head
+              ? {
+                  head: answerHistory.head,
+                  disabled: answerHistory.undo.isPending,
+                  onUndo: actions.undo,
+                  preview: undoPreview({
+                    restoresOptionName: undoTarget?.prev?.optionname,
+                    restoresNotes: !!undoTarget?.prev?.notes,
+                    savedAt: undoPrior?.createdat,
+                  }),
                 }
-                prompt={
-                  hasJustificationContext
-                    ? undefined
-                    : notePrompt || DEFAULT_NOTES_PROMPT
-                }
-                count={
-                  hasJustificationContext || isReadOnly
-                    ? undefined
-                    : notes.length
-                }
-              />
-              <CarryForwardStrip
-                state={currentCarryState}
-                showConfirm={showConfirmButton}
-                confirming={actions.confirming}
-                onConfirm={actions.confirm}
-                showHelper={showCarryForwardHelper}
-                // Hidden while the form is dirty: undoing saved state under
-                // unsaved edits would discard them silently.
-                undo={
-                  showUndoButton &&
-                  answerHistory.head && (
-                    <UndoAnswerButton
-                      head={answerHistory.head}
-                      disabled={answerHistory.undo.isPending}
-                      onUndo={actions.undo}
-                      preview={undoPreview({
-                        restoresOptionName: undoTarget?.prev?.optionname,
-                        restoresNotes: !!undoTarget?.prev?.notes,
-                        savedAt: undoPrior?.createdat,
-                      })}
-                    />
-                  )
-                }
-              />
-              {!isReadOnly && <DraftStatusAlert status={draftStatus} />}
-              <AnswerHistoryPanel
-                open={answerHistory.open}
-                onClose={answerHistory.closeHistory}
-                revisions={answerHistory.history.data?.revisions ?? []}
-                isPending={answerHistory.history.isPending}
-                isError={answerHistory.history.isError}
-                isUndoing={answerHistory.undo.isPending}
-                onUndo={actions.undo}
-                canUndo={showUndoButton}
-              />
-              <QuestionNavFooter
-                previousDisabled={selectedIndex === stepFunctionId[0]}
-                onPrevious={handlePreviousClick}
-                saveIndicator={{
-                  lastSavedAt,
-                  lastEditedAt: currentSavedScore?.last_edited_at ?? null,
-                  lastEditedBy: currentSavedScore?.last_edited_by ?? null,
-                  isReadOnly,
-                }}
-                onViewHistory={
-                  answerHistory.head ? answerHistory.openHistory : undefined
-                }
-                nextDisabled={
-                  needsNotesUpdate || insightsPending || priorReview.blocked
-                }
-                onNext={handleNextClick}
-                nextLabel={isLastQuestion ? 'Complete' : 'Next question >'}
-                navHint={navHintMsg}
-              />
-            </>
-          )}
-        </Card>
+              : undefined,
+          }}
+          draftStatus={draftStatus}
+          history={{
+            open: answerHistory.open,
+            onClose: answerHistory.closeHistory,
+            revisions: answerHistory.history.data?.revisions ?? [],
+            isPending: answerHistory.history.isPending,
+            isError: answerHistory.history.isError,
+            isUndoing: answerHistory.undo.isPending,
+            onUndo: actions.undo,
+            onOpen: answerHistory.head ? answerHistory.openHistory : undefined,
+          }}
+          saveIndicator={{
+            lastSavedAt,
+            lastEditedAt: currentSavedScore?.last_edited_at ?? null,
+            lastEditedBy: currentSavedScore?.last_edited_by ?? null,
+            isReadOnly,
+          }}
+          onPrevious={handlePreviousClick}
+          onNext={handleNextClick}
+        />
         <SectionRail
           category={currentCategory}
           selectedIndex={selectedIndex}
           answeredFunctionIds={answeredFunctionIds}
-          // Sidebar confirmation marker: same classification the question
-          // view's chip reads.
-          carryStateFor={(functionid) =>
-            carryForwardState(scoreByFunction[functionid], isOpenCall)
-          }
+          carryStateFor={carryStateFor}
           onFunctionClick={(fn) => {
             if (currentCategory) navigateToFunction(currentCategory.name, fn)
           }}
