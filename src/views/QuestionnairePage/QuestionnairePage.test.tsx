@@ -1726,6 +1726,68 @@ describe('carried-forward confirmation', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('saves a resolved prior-response review on Next and does not ask for it again on return', async () => {
+    // Pins the review's whole round trip: Insert marks it as an unsaved
+    // action, Next lands it through the confirm endpoint and clears that
+    // mark, the next question decides its own review, and coming back reads
+    // the confirmed row instead of re-arming the old one.
+    installScoreMocks([carried7006(), done7001()], {
+      insightRows: [
+        {
+          fismasystemid: 1002,
+          questionid: 900,
+          synced_at: '2026-07-14T00:00:00Z',
+          payload: {
+            last_score_notes: 'carried justification',
+            last_datacall: 'FY2025 Q1',
+          },
+        },
+      ],
+    })
+
+    renderAt(DEEP_LINK)
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Insert previous ISSO response into current response',
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Current response' })
+      ).toHaveValue('carried justification')
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next question >' }))
+
+    await waitFor(() =>
+      expect(axios.put).toHaveBeenCalledWith(apiPaths.scores.confirm(6001))
+    )
+    expect(
+      await screen.findByDisplayValue('answered this cycle')
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText(/Previous/i))
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Current response' })
+      ).toHaveValue('carried justification')
+    )
+    // The card stays, but with nothing left to insert.
+    expect(
+      screen.getByRole('button', {
+        name: 'Insert previous ISSO response into current response',
+      })
+    ).toBeDisabled()
+    expect(screen.queryByText('Review required')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Next question >' })
+    ).toBeEnabled()
+    // One confirm, for the review; returning wrote nothing.
+    expect(axios.put).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the guidance off a resolved prior-response card, where the button returns', async () => {
     // Pins !currentPriorResponse: a resolved review unblocks the button, so
     // that term is the only thing keeping the strip quiet on insights

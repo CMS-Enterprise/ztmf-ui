@@ -17,11 +17,10 @@ import {
 } from '@/types'
 import { Container } from '@mui/system'
 import axiosInstance from '@/axiosConfig'
-import { apiPaths, queryKeys } from '@/api/keys'
+import { apiPaths } from '@/api/keys'
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom'
 import {
   ERROR_MESSAGES,
-  STATUS_MESSAGES,
   MAX_QUESTIONNAIRE_NOTES_LENGTH,
   CONFIRMATION_MESSAGE_QUESTION,
   NOTES_UPDATE_REQUIRED_MSG,
@@ -60,23 +59,14 @@ import DraftStatusAlert from './components/DraftStatusAlert'
 import QuestionNavFooter from './components/QuestionNavFooter'
 import { useContextProp } from '../Title/Context'
 import { isAdmin, isReadOnlyAdmin, hasSystemAccess } from '@/utils/userRoles'
-import AnswerHistoryPanel, {
-  ANSWER_HISTORY_PANEL_ID,
-  UndoAnswerButton,
-} from './AnswerHistoryPanel'
+import AnswerHistoryPanel, { UndoAnswerButton } from './AnswerHistoryPanel'
 import { canUndoAnswer, undoPreview } from './undoState'
-import {
-  useAnswerHistory,
-  classifyUndoError,
-  UNDO_CONFLICT_MESSAGE,
-} from './useAnswerHistory'
+import { useAnswerHistory } from './useAnswerHistory'
 import {
   carryForwardState,
   isQuestionComplete,
   canConfirmCarryForward,
   buildScoreByFunction,
-  buildConfirmSummary,
-  type ConfirmSummary,
   type ConfirmSummaryEntry,
 } from './confirmState'
 import ConfirmSummaryDialog from './ConfirmSummaryDialog'
@@ -84,9 +74,7 @@ import InsightsPanel from './InsightsPanel/InsightsPanel'
 import FipsBaselineStrip from './FipsBaselineStrip'
 import { resolveFipsBaseline } from './fipsBaseline'
 import QuestionRadioGroup from './QuestionRadioGroup'
-import JustificationField, {
-  type PriorReviewState,
-} from './JustificationField/JustificationField'
+import JustificationField from './JustificationField/JustificationField'
 import {
   buildInsightJustification,
   priorResponseFor,
@@ -110,6 +98,9 @@ import SectionRail from './components/SectionRail'
 import QuestionnaireProgress from './components/QuestionnaireProgress'
 import Card from '@/components/ui/Card'
 import { useQuestionDraft } from './useQuestionDraft'
+import { useScoresReread } from './useScoresReread'
+import { usePriorReview } from './usePriorReview'
+import { useAnswerActions } from './useAnswerActions'
 import { deriveScoreSelection, shouldReseedAnswer } from './scoreSelection'
 import {
   toSlug,
@@ -201,20 +192,11 @@ export default function QuestionnarePage() {
   const [stepId, setStepId] = React.useState<number>(0)
   const [selectQuestionOption, setSelectQuestionOption] =
     React.useState<number>(-1)
-  // Local "last saved" timestamp used by the save indicator under the
-  // question card. Updated on every successful saveResponse() so the
-  // indicator reads "Saved just now / 2 min ago" without depending on the
-  // questionScores re-fetch round trip.
-  const [lastSavedAt, setLastSavedAt] = React.useState<Date | null>(null)
-  // Review state for a carried-forward prior response, scoped to one
-  // system x data call x question x prior-text context. needsSave marks a
-  // resolved required review as an unsaved current-call action even when the
-  // resulting text is byte-for-byte identical to the seeded response.
-  const [priorReview, setPriorReview] = React.useState<{
-    contextId: string
-    state: PriorReviewState
-    needsSave: boolean
-  }>({ contextId: '', state: 'not-required', needsSave: false })
+  const {
+    reread: rereadQuestionScores,
+    lastSavedAt,
+    setLastSavedAt,
+  } = useScoresReread(datacallID)
   // Stable ref so fetchOptions always reads the latest scores without enrolling
   // questionScores as a dep of the questionId effect. Stale-closure-safe because
   // the ref updates synchronously on every render before any effect runs.
@@ -240,33 +222,6 @@ export default function QuestionnarePage() {
   // strictly required for the selection to update, but it is retained as a clean
   // reset of the subtree when a re-seed changes the answer out of band.
   const [radioKey, setRadioKey] = React.useState(0)
-  // Rereads the answers from the server into the cache, which re-renders
-  // questionScores when the system and data call are the loaded ones. Also
-  // returns the fresh map, so a caller that must reason over the
-  // authoritative data in the same tick (the Complete summary) does not have
-  // to read a not-yet-rendered value. undefined on failure - callers fall
-  // back to what they already had.
-  const rereadQuestionScores = async (
-    systemId: number | string | undefined
-  ): Promise<QuestionScoreMap | undefined> => {
-    try {
-      const rows = await queryClient.fetchQuery({
-        ...questionScoresQuery(datacallID, Number(systemId)),
-        retry: false,
-      })
-      const hashTable = indexScoresByOption(rows)
-      // Seed the "last saved" indicator from the freshest score row so the
-      // header subtitle reads "last saved 2 min ago" on first paint instead
-      // of waiting for a save in this session.
-      const latest = latestEditedAt(rows)
-      if (latest) setLastSavedAt(latest)
-      return hashTable
-    } catch (error) {
-      if (isAuthHandled(error)) return undefined
-      console.error('Error fetching question scores:', error)
-      return undefined
-    }
-  }
   const handleChoiceChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSelectQuestionOption(Number(event.target.value))
     draft.markEdited()
@@ -558,45 +513,21 @@ export default function QuestionnarePage() {
     datacallID,
     currentDatabaseQuestionId ?? null,
   ])
-  const priorReviewContextId = JSON.stringify([
+  const priorReview = usePriorReview({
     justificationContextId,
-    currentPriorResponse?.text ?? null,
+    loadedResponseContextId,
+    loadingQuestion,
+    priorResponse: currentPriorResponse,
     isReadOnly,
-    // The review gate reads scores.status (see untouchedThisCycle below), so a
-    // status change is a context change. Without this the initializer
-    // short-circuits on an unchanged contextId and cannot re-arm: undo returns
-    // a row to not_started, but the blank-box + "Insert into response"
-    // presentation every other unconfirmed carried-forward answer gets would
-    // only reappear after navigating away and back (ztmf-misc#392). The saved
-    // row, not the selected radio, or every radio click would reset the review.
-    questionScores[initQuestionChoice]?.status ?? null,
-    // Moves when the re-seed lands, so an undo that restores only the notes
-    // re-runs the initializer against them rather than the edited text.
+    questionScores,
+    selectQuestionOption,
+    initQuestionChoice,
+    notes,
     initNotes,
-  ])
-  // A context that has not yet been evaluated is synchronously treated as
-  // initializing. This keeps the editor and Next button blocked during the
-  // render before the initializer effect runs.
-  const priorReviewState: PriorReviewState =
-    !currentPriorResponse || isReadOnly
-      ? 'not-required'
-      : loadedResponseContextId === justificationContextId &&
-          priorReview.contextId === priorReviewContextId
-        ? priorReview.state
-        : 'initializing'
-  const priorReviewNeedsSave =
-    priorReview.contextId === priorReviewContextId && priorReview.needsSave
-  const updatePriorReviewState = (state: PriorReviewState) => {
-    setPriorReview((current) => ({
-      contextId: priorReviewContextId,
-      state,
-      // Resolving a required review is an unsaved current-call action even if
-      // the resulting text is byte-for-byte identical to the seeded response.
-      needsSave:
-        (current.contextId === priorReviewContextId && current.needsSave) ||
-        priorReviewState === 'pending',
-    }))
-  }
+    draftStatus,
+  })
+  const priorReviewState = priorReview.state
+  const priorReviewNeedsSave = priorReview.needsSave
   unsavedRef.current = {
     selectQuestionOption,
     initQuestionChoice,
@@ -627,8 +558,7 @@ export default function QuestionnarePage() {
   // that also fold in priorReviewNeedsSave.
   const answerDirty =
     selectQuestionOption !== initQuestionChoice || notes !== initNotes
-  const priorReviewBlocked =
-    priorReviewState === 'pending' || priorReviewState === 'initializing'
+  const priorReviewBlocked = priorReview.blocked
   const showConfirmButton = canConfirmCarryForward({
     state: currentCarryState,
     dirty: answerDirty,
@@ -664,167 +594,35 @@ export default function QuestionnarePage() {
   // where the card owns the explanation - a resolved review unblocks the
   // button, so nothing else would.
   const showCarryForwardHelper = showConfirmButton && !currentPriorResponse
-  const [confirming, setConfirming] = React.useState(false)
-  // The Complete-time summary dialog. null = closed.
-  const [confirmSummary, setConfirmSummary] =
-    React.useState<ConfirmSummary | null>(null)
-
-  // The explicit act behind "Confirm this answer is still accurate": flips
-  // the row's status to done via the confirm endpoint - the ordinary PUT
-  // cannot express agreement, its no-op guard (correctly) drops an unchanged
-  // body (#412/#413). Shared with saveResponse's resolved-review path.
-  const confirmScoreById = async (id: number): Promise<boolean> => {
-    try {
-      await axiosInstance.put(apiPaths.scores.confirm(id))
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scores.all })
-      notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
-      clearCurrentDraft()
-      setPriorReview((current) =>
-        current.contextId === priorReviewContextId
-          ? { ...current, needsSave: false }
-          : current
-      )
-      // Flip the badge immediately (role="status" announces the change);
-      // the refetch then brings the authoritative row, audit fields included.
-      if (system !== undefined) {
-        queryClient.setQueryData(
-          questionScoresQuery(datacallID, system).queryKey,
-          (rows) =>
-            rows?.map((row) =>
-              row.scoreid === id ? { ...row, status: 'done' as const } : row
-            )
-        )
-      }
-      rereadQuestionScores(system)
-      return true
-    } catch (error) {
-      if (isAuthHandled(error)) return false
-      console.error('Error confirming score:', error)
-      notify(ERROR_MESSAGES.tryAgain, 'error', { autoHideDuration: 2500 })
-      return false
-    }
-  }
-
-  const handleConfirmClick = async () => {
-    if (!currentSavedScore || confirming) return
-    setConfirming(true)
-    try {
-      await confirmScoreById(currentSavedScore.scoreid)
-    } finally {
-      setConfirming(false)
-    }
-  }
-
-  // The third sibling of saveResponse and confirmScoreById. Reverts to the
-  // value the head revision replaced, sending that revision's id so the server
-  // refuses rather than silently reverting a change this session never saw.
-  const undoInFlight = React.useRef(false)
-  // questionId, not scoreid: scoreid only moves once the next question loads.
-  // The cycle is kept apart so a reload of its scores can tell whether it is
-  // still the one on screen.
-  const undoContextRef = React.useRef({ cycle: '', question: '' })
-  React.useLayoutEffect(() => {
-    undoContextRef.current = {
-      cycle: `${system}:${datacallID}`,
-      question: String(questionId),
-    }
-  }, [system, datacallID, questionId])
-  const historyOpenRef = React.useRef(false)
-  React.useLayoutEffect(() => {
-    historyOpenRef.current = answerHistory.open
-  }, [answerHistory.open])
-  const handleUndoClick = async (revisionid: number) => {
-    // isPending lags the click by a render; a double-click would otherwise
-    // send the same token twice and report its own undo as a conflict.
-    if (undoInFlight.current) return
-    undoInFlight.current = true
-    const { cycle, question } = undoContextRef.current
-    const sameCycle = () => undoContextRef.current.cycle === cycle
-    const movedOn = () =>
-      !sameCycle() || undoContextRef.current.question !== question
-    // The Undo button can unmount when history refetches; keep focus off
-    // <body>. Skipped if the user has since moved to another question. The
-    // drawer's state is read now, since it may have opened or closed since.
-    const refocus = () => {
-      if (movedOn()) return
-      document
-        .getElementById(
-          historyOpenRef.current
-            ? ANSWER_HISTORY_PANEL_ID
-            : 'view-answer-history'
-        )
-        ?.focus()
-    }
-    try {
-      await answerHistory.undo.mutateAsync({ scoreid, revisionid })
-      notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
-      // The draft state now belongs to whichever question is on screen.
-      if (movedOn()) return
-      clearCurrentDraft()
-      refocus()
-    } catch (error) {
-      const outcome = classifyUndoError(error)
-      // The hook has already refetched the undone row's history, which drops
-      // a stale button. A warning about it is skipped once the user has moved
-      // on, since it would read as being about the question on screen.
-      if (outcome.kind === 'handled') {
-        // A past-deadline 403 lands here.
-        refocus()
-        return
-      }
-      if (outcome.kind === 'conflict' || outcome.kind === 'refused') {
-        // Someone else wrote the answer, or it drifted, so the one on screen
-        // may be stale too.
-        if (sameCycle()) rereadQuestionScores(system)
-        if (movedOn()) return
-        if (outcome.kind === 'conflict') {
-          notify(UNDO_CONFLICT_MESSAGE, 'warning', { autoHideDuration: 4000 })
-        } else {
-          notify(outcome.message, 'warning', { autoHideDuration: 6000 })
-        }
-        refocus()
-        return
-      }
-      notify(outcome.message, 'error', { autoHideDuration: 2500 })
-      refocus()
-    } finally {
-      undoInFlight.current = false
-    }
-  }
-
-  // Complete on the open call: save the current question as Next always has,
-  // then show one end-of-questionnaire summary instead of silently looping
-  // back to question 1. Built from a freshly-awaited scores fetch so the
-  // just-saved answer counts; falls back to the on-screen map on failure.
-  const handleCompleteClick = async () => {
-    draft.invalidatePending()
-    if (!isReadOnly) {
-      await saveResponse()
-    }
-    const fresh = await rereadQuestionScores(system)
-    if (fresh) {
-      // Re-seed the current question's saved state from the fresh map. The
-      // old Complete re-seeded implicitly by navigating to question 1; this
-      // one stays put, and without a re-seed a just-POSTed answer would
-      // still read as unsaved (scoreid 0) - a second Complete would POST a
-      // duplicate row and double-weight the question in the pillar average.
-      const sel = deriveScoreSelection(
-        optionsRef.current.map((o) => Number(o.value)),
-        fresh
-      )
+  const actions = useAnswerActions({
+    system,
+    datacallID,
+    questionId,
+    isReadOnly,
+    isOpenCall,
+    currentSavedScore,
+    answer: {
+      selectQuestionOption,
+      initQuestionChoice,
+      notes,
+      initNotes,
+      scoreid,
+    },
+    // Read when Complete runs, so it sees the options on screen then.
+    optionIds: () => optionsRef.current.map((o) => Number(o.value)),
+    reseed: (sel) => {
       setInitQuestionChoice(sel.choice)
       setInitNotes(sel.notes)
       setScoreId(sel.scoreid)
-    }
-    setConfirmSummary(
-      buildConfirmSummary(
-        categories,
-        fresh ? buildScoreByFunction(fresh) : scoreByFunction,
-        isOpenCall
-      )
-    )
-  }
-
+    },
+    priorReview,
+    draft,
+    scores: { reread: rereadQuestionScores, setLastSavedAt },
+    answerHistory,
+    categories,
+    scoreByFunction,
+  })
+  const { saveResponse } = actions
   // Rewrite the URL's pillar/function segments for a question in place, with
   // the datacall context riding along (#501). Skipped for a functionid the
   // loaded questions do not have.
@@ -840,89 +638,13 @@ export default function QuestionnarePage() {
   // Jump link from the Complete summary: same slug navigation + list-click
   // path the sidebar uses, so the datacall context rides along (#501).
   const jumpToSummaryEntry = (entry: ConfirmSummaryEntry) => {
-    setConfirmSummary(null)
+    actions.closeSummary()
     // Already on this question (e.g. the last question is itself unanswered):
     // just close the dialog. handleListItemClick would set loading for a
     // questionId change that never fires, stranding the spinner.
     if (entry.functionid === questionId) return
     showQuestionInUrl(entry.functionid)
     handleListItemClick(entry.functionid)
-  }
-
-  const saveResponse = async () => {
-    // Resolving a required carried-forward review is itself a current-call
-    // action, even when the final text is byte-for-byte identical to the
-    // seeded notes. Persist it so the audit trail records the affirmative
-    // review.
-    const resolvedPriorReview =
-      priorReviewNeedsSave && selectQuestionOption >= 0
-    if (
-      !shouldPersistResponse({
-        selectQuestionOption,
-        initQuestionChoice,
-        notes,
-        initNotes,
-      })
-    ) {
-      // Nothing changed on the answer fields. A resolved required review is
-      // still an affirmative act that must land - the ordinary PUT's no-op
-      // guard would silently drop an identical body, so route it through the
-      // confirm endpoint.
-      if (resolvedPriorReview && scoreid) {
-        await confirmScoreById(scoreid)
-        return
-      }
-      clearCurrentDraft()
-      return
-    }
-    // Backstop: the Next button is disabled when this fires, but a future
-    // save trigger (autosave, dedicated Save, route-leave hook) would
-    // reach saveResponse without knowing about the rule. Cheap insurance.
-    if (
-      needsNotesUpdateForChoiceChange({
-        selectQuestionOption,
-        initQuestionChoice,
-        notes,
-        initNotes,
-      })
-    ) {
-      return
-    }
-    try {
-      if (scoreid) {
-        await axiosInstance.put(apiPaths.scores.detail(scoreid), {
-          fismasystemid: system,
-          notes: notes,
-          functionoptionid: selectQuestionOption,
-          datacallid: datacallID,
-          // The user is editing the note, so it is no longer an AI summary.
-          // The dirty-check above skips this PUT when content is unchanged,
-          // so an identical "edit" correctly keeps the badge.
-          notes_is_ai_summary: false,
-        })
-      } else {
-        await axiosInstance.post(apiPaths.scores.root, {
-          fismasystemid: system,
-          notes: notes,
-          functionoptionid: selectQuestionOption,
-          datacallid: datacallID,
-        })
-      }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scores.all })
-      notify(STATUS_MESSAGES.saved, 'success', { autoHideDuration: 1500 })
-      setLastSavedAt(new Date())
-      clearCurrentDraft()
-      setPriorReview((current) =>
-        current.contextId === priorReviewContextId
-          ? { ...current, needsSave: false }
-          : current
-      )
-      rereadQuestionScores(system)
-    } catch (error) {
-      if (isAuthHandled(error)) return
-      console.error('Error saving score:', error)
-      notify(ERROR_MESSAGES.tryAgain, 'error', { autoHideDuration: 2500 })
-    }
   }
 
   React.useEffect(() => {
@@ -1104,6 +826,8 @@ export default function QuestionnarePage() {
     latestDeadline,
     datacalls,
     queryClient,
+    // A state setter from useScoresReread: stable, so it never re-runs this.
+    setLastSavedAt,
   ])
   React.useEffect(() => {
     if (questionId) {
@@ -1279,53 +1003,6 @@ export default function QuestionnarePage() {
     setScoreId(sel.scoreid)
     setRadioKey((k) => k + 1)
   }, [questionScores, questionId, isDraftRestored])
-
-  // A score copied from the prior data call has no edit event for the current
-  // call. When its notes exactly match last_score_notes, keep that text as
-  // context rather than silently treating it as the current submitted answer.
-  // The context id makes this an initializer: accepting/dismissing cannot be
-  // reset by the resulting notes state change, but navigating to a new question
-  // can.
-  React.useEffect(() => {
-    if (loadingQuestion || loadedResponseContextId !== justificationContextId)
-      return
-    const currentScore =
-      selectQuestionOption >= 0
-        ? questionScores[selectQuestionOption]
-        : undefined
-    if (priorReview.contextId === priorReviewContextId) return
-
-    // "Untouched this cycle": prefer the persisted scores.status so this gate
-    // and the progress count cannot diverge; fall back to the older
-    // no-edit-event proxy for a backend that does not serve status yet.
-    const untouchedThisCycle = currentScore?.status
-      ? currentScore.status === 'not_started'
-      : !currentScore?.last_edited_at
-    const isUnreviewedCarryForward =
-      !isReadOnly &&
-      !!currentPriorResponse &&
-      !!currentScore &&
-      untouchedThisCycle &&
-      draftStatus !== 'restored' &&
-      notes.trim() === currentPriorResponse.text.trim()
-    setPriorReview({
-      contextId: priorReviewContextId,
-      state: isUnreviewedCarryForward ? 'pending' : 'not-required',
-      needsSave: false,
-    })
-  }, [
-    currentPriorResponse,
-    draftStatus,
-    isReadOnly,
-    loadingQuestion,
-    loadedResponseContextId,
-    notes,
-    priorReview.contextId,
-    priorReviewContextId,
-    justificationContextId,
-    questionScores,
-    selectQuestionOption,
-  ])
 
   // The URL carries the id; the breadcrumb shows the acronym people know the
   // system by, once it has resolved.
@@ -1511,7 +1188,7 @@ export default function QuestionnarePage() {
   // keeps the wrap-around, harmless paging for a historical viewer.
   const handleNextClick = () => {
     if (isLastQuestion && isOpenCall) {
-      void handleCompleteClick()
+      void actions.complete()
       return
     }
     draft.invalidatePending()
@@ -1596,13 +1273,7 @@ export default function QuestionnarePage() {
   // effect keys on the route state and re-runs).
   const handleDatacallPick = (dc: Datacall) => {
     if (dc.datacallid === datacallID) return
-    const dirty =
-      !isReadOnly &&
-      ((selectQuestionOption !== -1 &&
-        initQuestionChoice !== selectQuestionOption) ||
-        initNotes !== notes ||
-        priorReviewNeedsSave)
-    if (dirty) {
+    if (hasUnsavedEdits) {
       notify(
         'Save or discard your changes before switching data calls.',
         'warning',
@@ -1788,7 +1459,7 @@ export default function QuestionnarePage() {
                   showInsightSuggestion={showCmsInsights}
                   viewedDatacall={datacall}
                   priorReviewState={priorReviewState}
-                  onPriorReview={updatePriorReviewState}
+                  onPriorReview={priorReview.update}
                   disabled={isReadOnly}
                   error={needsNotesUpdate}
                   helperText={
@@ -1831,8 +1502,8 @@ export default function QuestionnarePage() {
               <CarryForwardStrip
                 state={currentCarryState}
                 showConfirm={showConfirmButton}
-                confirming={confirming}
-                onConfirm={handleConfirmClick}
+                confirming={actions.confirming}
+                onConfirm={actions.confirm}
                 showHelper={showCarryForwardHelper}
                 // Hidden while the form is dirty: undoing saved state under
                 // unsaved edits would discard them silently.
@@ -1842,7 +1513,7 @@ export default function QuestionnarePage() {
                     <UndoAnswerButton
                       head={answerHistory.head}
                       disabled={answerHistory.undo.isPending}
-                      onUndo={handleUndoClick}
+                      onUndo={actions.undo}
                       preview={undoPreview({
                         restoresOptionName: undoTarget?.prev?.optionname,
                         restoresNotes: !!undoTarget?.prev?.notes,
@@ -1860,7 +1531,7 @@ export default function QuestionnarePage() {
                 isPending={answerHistory.history.isPending}
                 isError={answerHistory.history.isError}
                 isUndoing={answerHistory.undo.isPending}
-                onUndo={handleUndoClick}
+                onUndo={actions.undo}
                 canUndo={showUndoButton}
               />
               <QuestionNavFooter
@@ -1876,10 +1547,7 @@ export default function QuestionnarePage() {
                   answerHistory.head ? answerHistory.openHistory : undefined
                 }
                 nextDisabled={
-                  needsNotesUpdate ||
-                  insightsPending ||
-                  priorReviewState === 'pending' ||
-                  priorReviewState === 'initializing'
+                  needsNotesUpdate || insightsPending || priorReview.blocked
                 }
                 onNext={handleNextClick}
                 nextLabel={isLastQuestion ? 'Complete' : 'Next question >'}
@@ -1909,8 +1577,8 @@ export default function QuestionnarePage() {
         confirmClick={handleConfirmReturn}
       />
       <ConfirmSummaryDialog
-        summary={confirmSummary}
-        onClose={() => setConfirmSummary(null)}
+        summary={actions.confirmSummary}
+        onClose={actions.closeSummary}
         onJump={jumpToSummaryEntry}
       />
       {/* Seeds the "To" picker default in ScoreDiffModal. Prefer the call this
