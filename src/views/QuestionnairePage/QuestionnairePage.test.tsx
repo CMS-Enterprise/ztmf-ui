@@ -211,6 +211,11 @@ function renderAt(path: string) {
   )
   const provider = <RouterProvider router={router} />
   const utils = renderWithQueryClient(provider)
+  // Answer options are cached, so a second run of the question-load effect
+  // within the stale window would make no request and the "fetched once"
+  // assertions could not see it. Zero stale time on that key alone keeps them
+  // honest without making the questions observers refetch.
+  utils.queryClient.setQueryDefaults(['functions'], { staleTime: 0 })
   return { ...utils, rerender: () => utils.rerender(provider) }
 }
 
@@ -1956,6 +1961,13 @@ describe('carried-forward confirmation', () => {
       ).toBe(true)
     )
     fireEvent.click(screen.getByText(/^Next question/i))
+    // Moved on means the next question has loaded. Rejecting earlier races
+    // its load: while the old answer is still on screen its history query is
+    // observed, so the invalidation below refetches at once and never reads
+    // as invalidated.
+    expect(
+      await screen.findByText('Question for Imperial Device Management')
+    ).toBeInTheDocument()
     await act(async () => {
       reject({
         isAxiosError: true,
@@ -1974,6 +1986,111 @@ describe('carried-forward confirmation', () => {
       notifyMock.mock.calls.some(([message]) =>
         String(message).startsWith('Someone else changed this answer')
       )
+    ).toBe(false)
+  })
+
+  it('drops an undo conflict that arrives while the next question is still loading', async () => {
+    const edited = { ...carried7006('done'), notes: 'edited this cycle' }
+    installScoreMocks([edited])
+    let reject: (reason: unknown) => void = () => {}
+    serveHistory(edited.scoreid, {
+      undo: () => new Promise((_resolve, rej) => (reject = rej)),
+    })
+    // Hold the next question's options so it stays mid-load while the undo
+    // is rejected. Once the conflict is sent, the server's row carries the
+    // other writer's notes, so the conflict's reread brings changed answers
+    // into the page mid-load.
+    const optionsGate = createDeferred<{ data: { data: unknown[] } }>()
+    let conflicted = false
+    const baseGet = axios.get.getMockImplementation()!
+    axios.get.mockImplementation((url: string) => {
+      if (url.includes('functions/7001/options')) return optionsGate.promise
+      if (conflicted && url.startsWith(`${apiPaths.scores.root}?`))
+        return Promise.resolve({
+          data: { data: [{ ...edited, notes: 'written by someone else' }] },
+        })
+      return baseGet(url)
+    })
+    const scoreReads = () =>
+      axios.get.mock.calls.filter(
+        (c: unknown[]) =>
+          typeof c[0] === 'string' &&
+          (c[0] as string).startsWith(`${apiPaths.scores.root}?`)
+      ).length
+
+    renderAt(DEEP_LINK)
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Undo last change' })
+    )
+    await waitFor(() =>
+      expect(
+        axios.post.mock.calls.some(
+          ([url]: [string]) => url === apiPaths.scores.undo(edited.scoreid)
+        )
+      ).toBe(true)
+    )
+    fireEvent.click(screen.getByText(/^Next question/i))
+    await waitFor(() =>
+      expect(
+        axios.get.mock.calls.some(
+          (c: unknown[]) =>
+            typeof c[0] === 'string' &&
+            (c[0] as string).includes('functions/7001/options')
+        )
+      ).toBe(true)
+    )
+    expect(
+      screen.queryByText('Question for Imperial Device Management')
+    ).not.toBeInTheDocument()
+
+    const readsBefore = scoreReads()
+    conflicted = true
+    await act(async () => {
+      reject({
+        isAxiosError: true,
+        response: { status: 409, data: { code: 'REVISION_CONFLICT' } },
+      })
+    })
+    // The conflict still rereads the answers for this cycle, and that read
+    // lands while the next question is loading.
+    await waitFor(() => expect(scoreReads()).toBeGreaterThan(readsBefore))
+
+    await act(async () => {
+      optionsGate.resolve({ data: { data: OPTIONS_7001 } })
+    })
+    expect(
+      await screen.findByText('Question for Imperial Device Management')
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      const bars = screen.getAllByRole('progressbar')
+      expect(bars).toHaveLength(1)
+      expect(bars[0]).toHaveAccessibleName(/overall questionnaire completion/i)
+    })
+
+    // The next question has no saved answer, and the undone question's
+    // answer and notes are not carried onto it.
+    expect(
+      (screen.getByLabelText(/baseline/i) as HTMLInputElement).checked
+    ).toBe(false)
+    expect(
+      (screen.getByLabelText(/advanced/i) as HTMLInputElement).checked
+    ).toBe(false)
+    expect(screen.getByLabelText(/supporting evidence/i)).toHaveValue('')
+
+    // No warning about a question no longer on screen, and nothing written.
+    expect(
+      notifyMock.mock.calls.some(([message]) =>
+        String(message).startsWith('Someone else changed this answer')
+      )
+    ).toBe(false)
+    expect(
+      notifyMock.mock.calls.some(([, variant]) => variant === 'error')
+    ).toBe(false)
+    expect(saveScorePosts()).toHaveLength(0)
+    expect(axios.put).not.toHaveBeenCalled()
+    expect(
+      saveDraftMock.mock.calls.some(([, , questionId]) => questionId === 7001)
     ).toBe(false)
   })
 
@@ -2350,5 +2467,191 @@ describe('carried-forward confirmation', () => {
           (c[0] as string).includes('functions/7006/options')
       )
     ).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 5. Reads served from the cache, and reloads that land on the same question.
+// ---------------------------------------------------------------------------
+
+const OPTIONS_7001_CACHED = [
+  { functionoptionid: 200, description: 'Managed', score: 1 },
+  { functionoptionid: 201, description: 'Unmanaged', score: 2 },
+]
+
+// The questionnaire's own read of its answers, not a history or undo call.
+const scoreListCalls = () =>
+  axios.get.mock.calls.filter(
+    (c: unknown[]) =>
+      typeof c[0] === 'string' &&
+      (c[0] as string).startsWith(`${apiPaths.scores.root}?`)
+  )
+
+const optionsCallsFor = (functionId: number) =>
+  axios.get.mock.calls.filter(
+    (c: unknown[]) =>
+      typeof c[0] === 'string' &&
+      (c[0] as string).includes(`functions/${functionId}/options`)
+  )
+
+// With the question loaded, the persistent completion bar is the only
+// progressbar left on the page.
+const expectSpinnerCleared = async () =>
+  waitFor(() => {
+    const bars = screen.getAllByRole('progressbar')
+    expect(bars).toHaveLength(1)
+    expect(bars[0]).toHaveAccessibleName(/overall questionnaire completion/i)
+  })
+
+describe('answer options served from the cache', () => {
+  it('shows a revisited question with its options and saved answer without fetching its options again', async () => {
+    const user = userEvent.setup()
+    axios.get.mockImplementation((url: string) => {
+      if (url.includes('/questions'))
+        return Promise.resolve({ data: { data: QUESTIONS } })
+      if (url.startsWith(apiPaths.scores.root))
+        return Promise.resolve({ data: { data: [answeredBaseline] } })
+      if (url.includes('functions/7006/options'))
+        return Promise.resolve({ data: { data: OPTIONS_7006 } })
+      if (url.includes('functions/7001/options'))
+        return Promise.resolve({ data: { data: OPTIONS_7001_CACHED } })
+      return Promise.resolve({ data: { data: [] } })
+    })
+    axios.post.mockResolvedValue({ data: { data: {} } })
+
+    // Same harness as renderAt, minus the zero stale time on options, so the
+    // revisit reads them the way production does.
+    const router = createMemoryRouter(
+      [{ path: AppRoutes.QUESTIONNAIRE, element: <QuestionnairePage /> }],
+      { initialEntries: [DEEP_LINK] }
+    )
+    renderWithQueryClient(<RouterProvider router={router} />)
+
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText(/baseline/i) as HTMLInputElement).checked
+      ).toBe(true)
+    )
+    expect(optionsCallsFor(7006)).toHaveLength(1)
+
+    await user.click(screen.getByText(/^Next question/i))
+    expect(
+      await screen.findByText('Question for Imperial Device Management')
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText(/^managed/i)).toBeInTheDocument()
+
+    await user.click(screen.getByText(/Previous/i))
+    expect(
+      await screen.findByText('Question for Imperial Identity Verification')
+    ).toBeInTheDocument()
+
+    // Both options render, the saved one checked, from the cached entry.
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText(/baseline/i) as HTMLInputElement).checked
+      ).toBe(true)
+    )
+    expect(
+      (screen.getByLabelText(/advanced/i) as HTMLInputElement).checked
+    ).toBe(false)
+    expect(screen.queryByLabelText(/^managed/i)).not.toBeInTheDocument()
+    await expectSpinnerCleared()
+    expect(optionsCallsFor(7006)).toHaveLength(1)
+    expect(optionsCallsFor(7001)).toHaveLength(1)
+    // An untouched answer is not written back on either step.
+    expect(saveScorePosts()).toHaveLength(0)
+  })
+})
+
+describe('a reload that lands on the same question', () => {
+  it('shows the answer another tab saved in between, without saving anything itself', async () => {
+    let scoreRows: unknown[] = [answeredBaseline]
+    let questionRows = QUESTIONS
+    axios.get.mockImplementation((url: string) => {
+      if (url.includes('/questions'))
+        return Promise.resolve({ data: { data: questionRows } })
+      if (url.startsWith(apiPaths.scores.root))
+        return Promise.resolve({ data: { data: scoreRows } })
+      if (url.includes('/options'))
+        return Promise.resolve({ data: { data: OPTIONS_7006 } })
+      return Promise.resolve({ data: { data: [] } })
+    })
+
+    const { queryClient } = renderAt(DEEP_LINK)
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText(/baseline/i) as HTMLInputElement).checked
+      ).toBe(true)
+    )
+    await expectSpinnerCleared()
+    await waitFor(() => expect(viewPings()).toHaveLength(1))
+
+    // The questions are cached for a minute, so a reload would not read them
+    // again. Zero stale time lets the reload pick up the reworded question.
+    // The page's own observers keep their infinite stale time.
+    queryClient.setQueryDefaults(['fisma-systems'], { staleTime: 0 })
+
+    // Another tab answers Advanced with new notes, and the question is
+    // reworded on the server.
+    scoreRows = [
+      {
+        ...answeredBaseline,
+        functionoptionid: 101,
+        notes: 'Saved from another tab',
+        last_edited_at: '2026-06-02T00:00:00Z',
+      },
+    ]
+    questionRows = [
+      { ...QUESTIONS[0], question: 'Reworded identity question' },
+      QUESTIONS[1],
+    ]
+    const scoreReadsBefore = scoreListCalls().length
+    saveDraftMock.mockClear()
+    clearDraftMock.mockClear()
+
+    // The data-call list refetching with equal contents reloads the page for
+    // the same system, data call and question.
+    act(() =>
+      setMockCtx({
+        ...mockCtxValue,
+        datacalls: [...(mockCtxValue.datacalls as unknown[])],
+      })
+    )
+
+    await waitFor(() =>
+      expect(scoreListCalls().length).toBeGreaterThan(scoreReadsBefore)
+    )
+    expect(
+      await screen.findByText('Reworded identity question')
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText(/advanced/i) as HTMLInputElement).checked
+      ).toBe(true)
+    )
+    expect(
+      (screen.getByLabelText(/baseline/i) as HTMLInputElement).checked
+    ).toBe(false)
+    expect(screen.getByLabelText(/supporting evidence/i)).toHaveValue(
+      'Saved from another tab'
+    )
+    await expectSpinnerCleared()
+
+    // Give a late re-seed or draft debounce time to fire, then check the
+    // reload left the server answer as the clean, unedited state.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1200))
+    })
+    expect(
+      (screen.getByLabelText(/advanced/i) as HTMLInputElement).checked
+    ).toBe(true)
+    expect(screen.getByLabelText(/supporting evidence/i)).toHaveValue(
+      'Saved from another tab'
+    )
+    expect(saveScorePosts()).toHaveLength(0)
+    expect(axios.put).not.toHaveBeenCalled()
+    expect(saveDraftMock).not.toHaveBeenCalled()
+    // The page is on the same question, so the view is not recorded again.
+    expect(viewPings()).toHaveLength(1)
   })
 })
