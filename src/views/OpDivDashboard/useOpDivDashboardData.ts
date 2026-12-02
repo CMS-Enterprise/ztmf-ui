@@ -7,9 +7,10 @@
  *
  * @module views/OpDivDashboard/useOpDivDashboardData
  */
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { daysUntil } from '@/utils/dates'
 import { isOpenCallInView } from '@/views/FismaTable/dashboardFilters'
+import { tracksConfirmations } from '@/views/FismaTable/progressHelpers'
 import {
   useDatacallAggregates,
   useDatacallProgress,
@@ -209,6 +210,14 @@ export function useOpDivDashboardData(
     return latest ? new Date() > new Date(latest.deadline) : false
   }, [datacalls, latestDataCallId])
 
+  const isCallConfirmationsTracked = useCallback(
+    (datacallid: number | undefined) =>
+      tracksConfirmations(
+        datacalls.find((dc) => dc.datacallid === datacallid)?.fiscal_year
+      ),
+    [datacalls]
+  )
+
   // Each OpDiv's trend follows its own data-call cadence; mixing the two is
   // what made the line oscillate. See selectTrendCalls. An OpDiv follows the
   // quarterly series when its systems took part in the newest quarterly call
@@ -387,9 +396,16 @@ export function useOpDivDashboardData(
         rows,
         latestDataCallId,
         latestDeadlinePassed,
-        openCallOnly
+        openCallOnly,
+        isCallConfirmationsTracked
       ),
-    [rows, latestDataCallId, latestDeadlinePassed, openCallOnly]
+    [
+      rows,
+      latestDataCallId,
+      latestDeadlinePassed,
+      openCallOnly,
+      isCallConfirmationsTracked,
+    ]
   )
   const targetGap = useMemo(() => summarizeTargetGap(rows), [rows])
   const risk = useMemo(() => summarizeRisk(rows), [rows])

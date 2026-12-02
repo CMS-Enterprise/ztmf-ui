@@ -43,8 +43,8 @@ const TABLE_JUMP_NOTE =
 /** Props for {@link MySystemsBand}. */
 export type MySystemsBandProps = {
   /**
-   * Makes the Not started and Answers to confirm tiles filter the systems
-   * table; omit when that filter is unavailable, and they stay plain tiles.
+   * Makes the Not started tile filter the systems table; omit when that
+   * filter is unavailable, and it stays a plain tile.
    */
   tableJump?: { targetId: string; onJump: (id: string) => void }
 }
@@ -199,7 +199,7 @@ function HeadlineRow({
   tableJump?: MySystemsBandProps['tableJump']
 }) {
   const jumpTargets: KpiJumpTargets = tableJump
-    ? { notStarted: tableJump.targetId, toConfirm: tableJump.targetId }
+    ? { notStarted: tableJump.targetId }
     : {}
 
   return (

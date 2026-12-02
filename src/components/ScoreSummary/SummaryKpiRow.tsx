@@ -29,10 +29,11 @@ import Box from '@mui/material/Box'
 import { colors } from '@/theme/tokens'
 import KpiTile from './KpiTile'
 import { scoreRange } from './scoreRange'
-import type {
-  CompletionSummary,
-  OpDivSummary,
-  RiskSummary,
+import {
+  formatCompletionPct,
+  type CompletionSummary,
+  type OpDivSummary,
+  type RiskSummary,
 } from '@/views/OpDivDashboard/opdivAggregates'
 import type { PairedDelta } from '@/views/OpDivDashboard/opdivTrend'
 
@@ -47,13 +48,11 @@ const DEADLINE_URGENT_DAYS = 14
 export type KpiJumpTargets = {
   notStarted?: string
   risk?: string
-  toConfirm?: string
 }
 
 const DEFAULT_JUMP_TARGETS: KpiJumpTargets = {
   notStarted: NOT_STARTED_PANEL_ID,
   risk: RISK_PANEL_ID,
-  toConfirm: NOT_STARTED_PANEL_ID,
 }
 
 /** Props for {@link SummaryKpiRow}. */
@@ -109,14 +108,29 @@ export default function SummaryKpiRow({
           : `${daysRemaining} day${daysRemaining === 1 ? '' : 's'} left`
 
   const notStarted = completion.notStarted
+  // A view spanning FY26+ and older calls counts both measures.
+  const doneWord = completion.measuresConfirmations
+    ? completion.measuresAnswers
+      ? 'updated or answered'
+      : 'updated'
+    : 'answered'
+  const fmt = (n: number) => n.toLocaleString('en-US')
+  // Splits every expected answer three ways, so the gap under 100% is named.
+  const breakdown = [
+    `${fmt(completion.questionsDone)} ${doneWord}`,
+    completion.measuresConfirmations
+      ? `${fmt(completion.questionsUnconfirmed)} unconfirmed`
+      : null,
+    `${fmt(completion.questionsExpected - completion.questionsAnswered)} unanswered`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const unscored = summary.unscoredCount
   const atRisk = risk.belowFloor.length
   const declined = delta.declined
 
   const range = scoreRange(summary)
   const notStartedJump = notStarted > 0 ? jumpTargets.notStarted : undefined
-  const toConfirmJump =
-    completion.awaitingConfirmation > 0 ? jumpTargets.toConfirm : undefined
 
   // The composition behind the risk denominator, which nothing else on the
   // page states. Unrecorded flags are named rather than folded into the
@@ -232,26 +246,27 @@ export default function SummaryKpiRow({
           onJump={onJump}
           info={`Systems where a weakness costs the most: flagged an HVA or carrying a High FIPS impact level, and scoring below Advanced. ${impactInfo}`}
         />
-        {/* A strict subset of Not started, split out because the two ask for
-            completely different amounts of work: a never-touched questionnaire
-            needs answering, while these only need someone to confirm what is
-            already sitting in them. Rolling them together hid the cheap win. */}
+        {/* Counted by answer, so it reads the same open or closed; systems
+            awaiting confirmation are named on Not started (ztmf-misc#492). */}
         <KpiTile
-          label="Answers to confirm"
-          value={
-            completion.systemsInCall > 0 ? completion.awaitingConfirmation : '—'
-          }
+          label="Completion"
+          value={formatCompletionPct(completion)}
           hint={
-            completion.awaitingConfirmation > 0
-              ? 'answered last cycle · unconfirmed'
-              : completion.systemsInCall > 0
-                ? 'nothing waiting on a confirmation'
-                : 'no systems in the call'
+            completion.questionsExpected > 0
+              ? `${fmt(completion.questionsDone)} of ${fmt(completion.questionsExpected)} ${doneWord}`
+              : 'no systems in the call'
           }
-          tone={completion.awaitingConfirmation > 0 ? 'warning' : 'good'}
-          jumpToId={toConfirmJump}
-          onJump={onJump}
-          info={`Systems whose questionnaire is carried forward from last cycle but has not been confirmed. They read as answered everywhere else and still register no progress, so they are the cheapest work on the page - confirming is not re-answering. Counted within the ${notStarted} not started rather than alongside them.${toConfirmJump && jumpNote ? ` ${jumpNote}` : ''}`}
+          // Not started already carries the deadline urgency on an open call.
+          tone={
+            completion.questionsExpected === 0
+              ? 'neutral'
+              : completion.questionsDone >= completion.questionsExpected
+                ? 'good'
+                : completion.openCall
+                  ? 'neutral'
+                  : 'warning'
+          }
+          info={`Share of expected answers in ${scopeNoun} that were ${doneWord}, counted by answer rather than by system. Updated means saved or confirmed this data call. From FY26 on, a carried-forward answer counts only once someone confirms it; earlier closed calls count every answer on file. Shown to two decimals and never rounded up to 100%, so a handful of missing answers stays visible. Of ${fmt(completion.questionsExpected)} expected: ${breakdown}.`}
         />
       </Box>
 
@@ -296,8 +311,15 @@ export default function SummaryKpiRow({
         <KpiTile
           label="Systems"
           value={summary.systemCount.toLocaleString('en-US')}
-          hint={`${completion.systemsInCall.toLocaleString('en-US')} in this call`}
-          info={`Active systems in ${scopeNoun}. Decommissioned systems are excluded from every figure here, whatever the Show decommissioned toggle is set to elsewhere in the app.`}
+          hint={[
+            `${fmt(completion.systemsInCall)} in this call`,
+            completion.systemsUnconfirmed > 0
+              ? `${fmt(completion.systemsUnconfirmed)} unconfirmed`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          info={`Active systems in ${scopeNoun}. Decommissioned systems are excluded from every figure here, whatever the Show decommissioned toggle is set to elsewhere in the app.${completion.systemsUnconfirmed > 0 ? ` Unconfirmed counts systems on a closed FY26+ call with every question answered but some carried-forward answers never confirmed.` : ''}`}
         />
         <KpiTile
           label="At Advanced or better"

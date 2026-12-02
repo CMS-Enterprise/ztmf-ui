@@ -158,7 +158,7 @@ describe('the summary band tiles', () => {
   const table = () =>
     document.getElementById('dashboard-systems-table') as HTMLElement
 
-  it.each(['Not started', 'Answers to confirm'])(
+  it.each(['Not started'])(
     '%s filters the table to not-updated systems and lands on it',
     async (label) => {
       const user = userEvent.setup()
@@ -235,9 +235,6 @@ describe('the summary band tiles', () => {
     expect(await screen.findByText('Not started')).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /^Not started/ })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /^Answers to confirm/ })
     ).not.toBeInTheDocument()
   })
 })

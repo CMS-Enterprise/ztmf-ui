@@ -202,6 +202,7 @@ export function summarizeOpDiv(rows: OpDivSystemRow[]): OpDivSummary {
  */
 export type ProgressState =
   | 'complete'
+  | 'unconfirmed'
   | 'partial'
   | 'awaiting-confirmation'
   | 'not-started'
@@ -239,14 +240,19 @@ export function isRowCurrentCall(
  * answers are sitting there awaiting review.
  *
  * A closed call is the opposite: `questionsupdated` is 0 for everyone once the
- * cycle ends, so it is judged on answers instead (ztmf#437/#537).
+ * cycle ends, so it is judged on answers instead (ztmf#437/#537). From FY26
+ * on, confirmations persist after close, so a fully answered system with
+ * unconfirmed answers is 'unconfirmed' rather than complete (ztmf-misc#492).
  * @param {OpDivSystemRow} row - The row.
  * @param {boolean} isCurrentCall - Whether the row is on the open call.
+ * @param {boolean} [confirmationsTracked=false] - Whether the row's call is
+ *   judged on confirmations once closed.
  * @returns {ProgressState} The row's state.
  */
 export function progressState(
   row: OpDivSystemRow,
-  isCurrentCall: boolean
+  isCurrentCall: boolean,
+  confirmationsTracked = false
 ): ProgressState {
   const p = row.progress
   if (!p) return 'unknown'
@@ -256,7 +262,11 @@ export function progressState(
 
   if (!isCurrentCall) {
     const answered = p.questionsanswered ?? 0
-    if (answered >= p.questionsexpected) return 'complete'
+    if (answered >= p.questionsexpected) {
+      return confirmationsTracked && p.questionsupdated < p.questionsexpected
+        ? 'unconfirmed'
+        : 'complete'
+    }
     return answered > 0 ? 'partial' : 'not-started'
   }
 
@@ -287,16 +297,27 @@ export type CompletionSummary = {
   notStarted: number
   /** Of those, the ones carrying prior answers nobody has confirmed. */
   awaitingConfirmation: number
+  /** Closed FY26+ systems fully answered but not fully confirmed. */
+  systemsUnconfirmed: number
   questionsExpected: number
   questionsAnswered: number
   questionsUpdated: number
+  /** The numerator of progressPct: confirmed or answered, per row. */
+  questionsDone: number
+  /** Answers on file not yet updated, in rows judged on confirmations. */
+  questionsUnconfirmed: number
   /**
-   * Share of the call actually done: confirmations on an open call, answers on
-   * a closed one. Null when the call expects nothing, so no false 0% or 100%.
+   * Share of the call actually done: confirmations on an open call or a closed
+   * FY26+ one, answers on an earlier closed call. Null when the call expects
+   * nothing, so no false 0% or 100%.
    */
   progressPct: number | null
-  /** True when the figures describe confirmations rather than answers. */
+  /** True when any row's figures describe confirmations. */
   measuresConfirmations: boolean
+  /** True when any row's figures describe answers (a pre-FY26 closed call). */
+  measuresAnswers: boolean
+  /** True when any summarized row is on the open call. */
+  openCall: boolean
   /** Most recent edit across the OpDiv, ISO string, or null. */
   lastUpdatedAt: string | null
 }
@@ -315,21 +336,31 @@ export type CompletionSummary = {
  * @param {boolean} latestDeadlinePassed - Whether that call has closed.
  * @param {boolean} [openCallOnly] - Summarize only open-call rows, so every
  *   figure matches what the table's "Not updated only" filter can show.
+ * @param {(datacallid: number | undefined) => boolean} [isCallConfirmationsTracked]
+ *   - Whether a call is judged on confirmations once closed (FY26 onward).
  * @returns {CompletionSummary} The completion summary.
  */
 export function summarizeCompletion(
   rows: OpDivSystemRow[],
   latestDataCallId = 0,
   latestDeadlinePassed = false,
-  openCallOnly = false
+  openCallOnly = false,
+  isCallConfirmationsTracked: (
+    datacallid: number | undefined
+  ) => boolean = () => false
 ): CompletionSummary {
   let systemsInCall = 0
   let systemsComplete = 0
   let notStarted = 0
   let awaitingConfirmation = 0
+  let systemsUnconfirmed = 0
   let questionsExpected = 0
   let questionsAnswered = 0
   let questionsUpdated = 0
+  let questionsDone = 0
+  let questionsUnconfirmed = 0
+  let confirmationRows = 0
+  let answerRows = 0
   let currentCallRows = 0
   let lastUpdatedMs = -1
   let lastUpdatedAt: string | null = null
@@ -344,15 +375,28 @@ export function summarizeCompletion(
     )
     if (openCallOnly && !current) continue
     if (current) currentCallRows += 1
-    const state = progressState(row, current)
+    const tracked = !current && isCallConfirmationsTracked(row.datacallid)
+    const state = progressState(row, current, tracked)
 
     systemsInCall += 1
     questionsExpected += p.questionsexpected
     questionsAnswered += p.questionsanswered ?? 0
     questionsUpdated += p.questionsupdated
+    if (current || tracked) {
+      confirmationRows += 1
+      questionsDone += p.questionsupdated
+      questionsUnconfirmed += Math.max(
+        (p.questionsanswered ?? 0) - p.questionsupdated,
+        0
+      )
+    } else {
+      answerRows += 1
+      questionsDone += p.questionsanswered ?? 0
+    }
     if (state === 'complete') systemsComplete += 1
     if (NO_PROGRESS_STATES.includes(state)) notStarted += 1
     if (state === 'awaiting-confirmation') awaitingConfirmation += 1
+    if (state === 'unconfirmed') systemsUnconfirmed += 1
 
     if (p.lastupdatedat) {
       const t = new Date(p.lastupdatedat).getTime()
@@ -363,25 +407,40 @@ export function summarizeCompletion(
     }
   }
 
-  // The percentage follows whichever measure the rows were judged on, so it
+  // The percentage follows whichever measure each row was judged on, so it
   // cannot report 90% answered beside a system list that is entirely
   // unconfirmed.
-  const measuresConfirmations = currentCallRows > 0
-  const numerator = measuresConfirmations ? questionsUpdated : questionsAnswered
-
   return {
     systemsInCall,
     systemsComplete,
     notStarted,
     awaitingConfirmation,
+    systemsUnconfirmed,
     questionsExpected,
     questionsAnswered,
     questionsUpdated,
+    questionsDone,
+    questionsUnconfirmed,
     progressPct:
-      questionsExpected > 0 ? (numerator / questionsExpected) * 100 : null,
-    measuresConfirmations,
+      questionsExpected > 0 ? (questionsDone / questionsExpected) * 100 : null,
+    measuresConfirmations: confirmationRows > 0,
+    measuresAnswers: answerRows > 0,
+    openCall: currentCallRows > 0,
     lastUpdatedAt,
   }
+}
+
+/**
+ * Formats completion to two decimals. Only a fully done call reads 100%;
+ * anything short caps at 99.99% so a few missing answers never round away.
+ * @param {CompletionSummary} completion - The completion summary.
+ * @returns {string} The percentage, or an em dash when nothing is expected.
+ */
+export function formatCompletionPct(completion: CompletionSummary): string {
+  if (completion.progressPct === null) return '—'
+  if (completion.questionsDone >= completion.questionsExpected) return '100%'
+  const shown = Math.min(Math.round(completion.progressPct * 100) / 100, 99.99)
+  return `${shown.toFixed(2)}%`
 }
 
 /** One system falling short of its asserted target. */

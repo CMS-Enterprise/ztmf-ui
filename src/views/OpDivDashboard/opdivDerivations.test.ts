@@ -8,7 +8,9 @@ import {
   EXTREMES_PER_END,
   EXTREMES_THRESHOLD,
   buildOpDivRows,
+  formatCompletionPct,
   notStartedSystems,
+  progressState,
   scopeSystemsToOpDiv,
   splitExtremes,
   summarizeCompletion,
@@ -721,6 +723,7 @@ describe('progress', () => {
       notStarted: 2,
       awaitingConfirmation: 1,
       measuresConfirmations: true,
+      openCall: true,
     })
     // 12 of 120 confirmed; answered would read 67%.
     expect(completion.progressPct).toBeCloseTo(10)
@@ -733,6 +736,92 @@ describe('progress', () => {
       systemsComplete: 2,
       notStarted: 1,
     })
+  })
+
+  it('judges a closed FY26+ call on confirmations (ztmf-misc#492)', () => {
+    // CARRIED (0 confirmed) and WORKING (12 confirmed) are fully answered but
+    // not fully confirmed, so neither is complete.
+    const completion = summarizeCompletion(
+      rows(),
+      OPEN_CALL,
+      true,
+      false,
+      () => true
+    )
+    expect(completion).toMatchObject({
+      measuresConfirmations: true,
+      openCall: false,
+      systemsComplete: 0,
+      systemsUnconfirmed: 2,
+      notStarted: 1,
+      questionsDone: 12,
+      // CARRIED's 40 plus WORKING's 28; FRESH's 40 are unanswered.
+      questionsUnconfirmed: 68,
+      questionsExpected: 120,
+    })
+    expect(completion.progressPct).toBeCloseTo(10)
+    expect(rows().map((r) => progressState(r, false, true))).toEqual([
+      'unconfirmed',
+      'not-started',
+      'unconfirmed',
+      'not-applicable',
+    ])
+  })
+
+  it('flags a summary that mixes FY26+ and earlier calls', () => {
+    const OLD_CALL = 90
+    const systems = [
+      makeSystem({ fismasystemid: 1, fismaacronym: 'NEW' }),
+      makeSystem({ fismasystemid: 2, fismaacronym: 'OLD' }),
+    ]
+    const maps = emptyMaps()
+    maps.chosenCallMap = { 1: OPEN_CALL, 2: OLD_CALL }
+    maps.progressMap = {
+      1: makeProgress(1, {
+        questionsexpected: 40,
+        questionsanswered: 40,
+        questionsupdated: 30,
+      }),
+      2: makeProgress(2, {
+        questionsexpected: 40,
+        questionsanswered: 40,
+        questionsupdated: 0,
+      }),
+    }
+    const completion = summarizeCompletion(
+      buildOpDivRows(systems, maps),
+      OPEN_CALL,
+      true,
+      false,
+      (id) => id === OPEN_CALL
+    )
+    // 30 confirmed on the FY26+ call plus 40 answered on the older one.
+    expect(completion).toMatchObject({
+      measuresConfirmations: true,
+      measuresAnswers: true,
+      questionsDone: 70,
+      systemsComplete: 1,
+    })
+  })
+
+  it('keeps an imported closed call on answers', () => {
+    const completion = summarizeCompletion(
+      rows(),
+      OPEN_CALL,
+      true,
+      false,
+      () => false
+    )
+    expect(completion).toMatchObject({
+      measuresConfirmations: false,
+      questionsDone: 80,
+    })
+    expect(rows().map((r) => progressState(r, false))).toEqual([
+      'complete',
+      'not-started',
+      'complete',
+      'not-applicable',
+    ])
   })
 
   it('can summarize only open-call rows, matching the table filter', () => {
@@ -767,6 +856,30 @@ describe('progress', () => {
       measuresConfirmations: true,
     })
     expect(open.progressPct).toBeCloseTo(30)
+  })
+})
+
+describe('formatCompletionPct', () => {
+  const pct = (done: number, expected: number) =>
+    formatCompletionPct({
+      ...summarizeCompletion([]),
+      questionsDone: done,
+      questionsExpected: expected,
+      progressPct: expected > 0 ? (done / expected) * 100 : null,
+    })
+
+  it('shows two decimals', () => {
+    expect(pct(997, 1000)).toBe('99.70%')
+    expect(pct(2, 3)).toBe('66.67%')
+  })
+
+  it('never rounds a near-complete call up to 100%', () => {
+    expect(pct(99999, 100000)).toBe('99.99%')
+    expect(pct(40, 40)).toBe('100%')
+  })
+
+  it('reads a dash when nothing is expected', () => {
+    expect(pct(0, 0)).toBe('—')
   })
 })
 

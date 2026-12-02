@@ -34,7 +34,7 @@ import { hasSystemAccess } from '@/utils/userRoles'
 import { toCategoryMap } from '@/utils/dataCenterEnvironments'
 import { sortDatacallsByDeadline } from '@/utils/sortDatacallsByDeadline'
 import { ProgressCell } from './progressColumn'
-import { progressSortValue } from './progressHelpers'
+import { progressSortValue, tracksConfirmations } from './progressHelpers'
 import {
   applyDashboardSearch,
   isNotUpdated,
@@ -532,6 +532,17 @@ export default function FismaTable({
     [chosenCallMap, latestDataCallId, latestDeadlinePassed]
   )
 
+  // Whether a row's call is judged on confirmations once closed (FY26 onward,
+  // ztmf-misc#492).
+  const isRowConfirmationsTracked = useCallback(
+    (fismasystemid: number): boolean => {
+      const chosen = chosenCallMap[fismasystemid]
+      const call = datacalls.find((d) => d.datacallid === chosen)
+      return tracksConfirmations(call?.fiscal_year)
+    },
+    [chosenCallMap, datacalls]
+  )
+
   // Whether any data call is open at all, and whether that open call is part
   // of what the table is showing. The year picker can select a historical
   // group while a newer call is open; in that view no row is current, so the
@@ -854,12 +865,16 @@ export default function FismaTable({
       valueGetter: (value) =>
         progressSortValue(
           progress?.[value.row.fismasystemid],
-          isRowCurrentCall(value.row.fismasystemid)
+          isRowCurrentCall(value.row.fismasystemid),
+          isRowConfirmationsTracked(value.row.fismasystemid)
         ),
       renderCell: (params) => (
         <ProgressCell
           entry={progress?.[params.row.fismasystemid]}
           isCurrentCall={isRowCurrentCall(params.row.fismasystemid)}
+          confirmationsTracked={isRowConfirmationsTracked(
+            params.row.fismasystemid
+          )}
         />
       ),
     },
