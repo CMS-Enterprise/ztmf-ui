@@ -9,7 +9,7 @@ import CONFIG from '@/utils/config'
 
 // The "How to fix" remediation is gated by CONFIG.INSIGHTS_SUGGEST_FIX_ENABLED,
 // which is false in the test env (no VITE_INSIGHTS_SUGGEST_FIX_ENABLED). Mock the
-// config so the default is ON here (matching impl); tests flip the flag on the
+// config so the default is ON here (as when the flag is set); tests flip the flag on the
 // imported (mocked) CONFIG object, which the component reads by the same
 // reference. Only the flag field is used by this subtree, so a partial mock is
 // safe. jest.mock is hoisted above imports, so the flag object is created inside
