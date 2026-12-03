@@ -273,6 +273,127 @@ describe('ScoreDiffModal', () => {
     ).not.toBeInTheDocument()
   })
 
+  // First read fails, then every later read of the list waits on a promise
+  // the test settles by hand, so the in-flight state can be checked.
+  function setupHangingRetry() {
+    let first = true
+    let settle: {
+      resolve: (value: unknown) => void
+      reject: (reason: unknown) => void
+    } | null = null
+    mockGet.mockImplementation((url: string) => {
+      if (url === '/datacalls') {
+        if (first) {
+          first = false
+          return Promise.reject(new Error('Network error'))
+        }
+        return new Promise((resolve, reject) => {
+          settle = { resolve, reject }
+        })
+      }
+      if (url.includes('/scores/diff'))
+        return Promise.resolve({ data: { data: [DIFF_ENTRY] } })
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    return {
+      resolve: (value: unknown) => settle?.resolve(value),
+      reject: (reason: unknown) => settle?.reject(reason),
+    }
+  }
+
+  it('shows the spinner while a retry is in flight and the alert again when it fails', async () => {
+    const pending = setupHangingRetry()
+    renderWithQueryClient(<ScoreDiffModal {...DEFAULT_PROPS} />)
+    await screen.findByText("Couldn't load data calls.")
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    // With no list loaded yet, the retry puts the read back to pending, so
+    // the dialog shows the loading spinner rather than the alert.
+    expect(
+      await screen.findByLabelText('Loading datacalls')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Couldn't load data calls.")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Retry' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('From datacall')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('To datacall')).not.toBeInTheDocument()
+
+    await act(async () => {
+      pending.reject(new Error('Network error'))
+    })
+
+    expect(
+      await screen.findByText("Couldn't load data calls.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+    expect(screen.queryByLabelText('Loading datacalls')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('From datacall')).not.toBeInTheDocument()
+  })
+
+  it('shows the pickers when a hanging retry finally succeeds', async () => {
+    const pending = setupHangingRetry()
+    renderWithQueryClient(<ScoreDiffModal {...DEFAULT_PROPS} />)
+    await screen.findByText("Couldn't load data calls.")
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByLabelText('Loading datacalls')
+
+    await act(async () => {
+      pending.resolve({ data: { data: DATACALLS } })
+    })
+
+    expect(await screen.findByLabelText('From datacall')).toHaveValue('FY2024')
+    expect(screen.getByLabelText('To datacall')).toHaveValue('FY2025')
+    expect(screen.queryByLabelText('Loading datacalls')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Couldn't load data calls.")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Retry' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the empty message when a later read of an empty list fails', async () => {
+    let fail = false
+    mockGet.mockImplementation((url: string) => {
+      if (url === '/datacalls')
+        return fail
+          ? Promise.reject(new Error('Network error'))
+          : Promise.resolve({ data: { data: [] } })
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    const client = createTestQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <ScoreDiffModal {...DEFAULT_PROPS} />
+      </QueryClientProvider>
+    )
+    await screen.findByText('There are no data calls to compare yet.')
+
+    fail = true
+    await act(async () => {
+      await client.refetchQueries({ queryKey: queryKeys.datacalls.list() })
+    })
+
+    // Make sure the re-read really failed, so the checks below mean something.
+    expect(client.getQueryState(queryKeys.datacalls.list())?.status).toBe(
+      'error'
+    )
+    expect(
+      screen.getByText('There are no data calls to compare yet.')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Couldn't load data calls.")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Retry/ })
+    ).not.toBeInTheDocument()
+  })
+
   it('sets To to selectedDataCallId and From to the prior datacall', async () => {
     setupMocks()
     renderWithQueryClient(

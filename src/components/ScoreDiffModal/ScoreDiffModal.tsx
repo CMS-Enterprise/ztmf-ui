@@ -46,7 +46,7 @@ const ScoreDiffModal: React.FC<ScoreDiffModalProps> = ({
   // Shared with the rest of the app, so opening this costs no request when
   // the layout has already read the list, and the deadline sort comes from
   // the hook's select rather than being repeated here.
-  const { datacalls, datacallsLoaded, datacallsError, refetchDatacalls } =
+  const { datacalls, datacallsLoaded, datacallsLoadFailed, refetchDatacalls } =
     useDatacalls({ enabled: open })
   const [fromDatacall, setFromDatacall] = useState<datacall | null>(null)
   const [toDatacall, setToDatacall] = useState<datacall | null>(null)
@@ -228,8 +228,10 @@ const ScoreDiffModal: React.FC<ScoreDiffModalProps> = ({
       {/* Picker row. The spinner shows only while the list is loading, or
           for the one render before the pickers are seeded. A failed read and
           an empty list each get their own message. A failed background
-          refetch keeps the list it already has, so the pickers stay. */}
-      {datacallsError && datacalls.length === 0 ? (
+          refetch keeps the list it already has, so the pickers (or the empty
+          message) stay. A retry after a failed first load puts the query
+          back to pending, so the spinner shows while it runs. */}
+      {datacallsLoadFailed ? (
         <Alert
           severity="error"
           sx={{ mb: 2 }}

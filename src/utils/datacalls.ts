@@ -32,16 +32,18 @@ export async function fetchDatacalls(
  *
  * @param options - `enabled`, for a layout that must not fetch before the
  *   session loader has authenticated.
- * @returns The sorted rows, whether the first load has settled, whether it
- *   failed, and a function that reads the list again.
+ * @returns The sorted rows, whether the first load has settled, whether the
+ *   last read failed, whether a read failed before any list loaded, and a
+ *   function that reads the list again.
  */
 export function useDatacalls(options: QueryHookOptions = {}): {
   datacalls: datacall[]
   datacallsLoaded: boolean
   datacallsError: boolean
+  datacallsLoadFailed: boolean
   refetchDatacalls: () => void
 } {
-  const { data, isPending, isError, refetch } = useQuery({
+  const { data, isPending, isError, isLoadingError, refetch } = useQuery({
     queryKey: queryKeys.datacalls.list(),
     queryFn: ({ signal }) => fetchDatacalls(signal),
     select: sortDatacallsByDeadline,
@@ -55,6 +57,9 @@ export function useDatacalls(options: QueryHookOptions = {}): {
     datacallsLoaded: !isPending,
     // The OpDiv dashboard renders its own message when this read fails.
     datacallsError: isError,
+    // True only when no list has loaded yet. A failed background refetch
+    // keeps the list it had, so a caller can keep showing it.
+    datacallsLoadFailed: isLoadingError,
     // For a retry button, since this read never toasts on failure.
     refetchDatacalls: () => {
       void refetch()

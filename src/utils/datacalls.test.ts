@@ -133,3 +133,60 @@ describe('useDatacalls refetchDatacalls', () => {
     expect(mock.history.get).toHaveLength(2)
   })
 })
+
+describe('useDatacalls load and fetch flags', () => {
+  const ROWS = [
+    {
+      datacallid: 2,
+      datacall: 'FY2026',
+      datecreated: '2026-01-01T00:00:00Z',
+      deadline: '2026-09-30T00:00:00Z',
+      fiscal_year: 2026,
+      cadence: 'annual' as const,
+    },
+  ]
+
+  it('sets datacallsLoadFailed when the first read fails', async () => {
+    mock.onGet(new RegExp('^/datacalls')).reply(500)
+
+    const { result } = renderHook(() => useDatacalls(), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+
+    await waitFor(() => expect(result.current.datacallsLoadFailed).toBe(true))
+    expect(result.current.datacallsError).toBe(true)
+    expect(result.current.datacalls).toEqual([])
+  })
+
+  it('leaves datacallsLoadFailed false after a successful load', async () => {
+    mock.onGet(new RegExp('^/datacalls')).reply(200, { data: ROWS })
+
+    const { result } = renderHook(() => useDatacalls(), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+
+    await waitFor(() => expect(result.current.datacallsLoaded).toBe(true))
+    expect(result.current.datacallsLoadFailed).toBe(false)
+    expect(result.current.datacallsError).toBe(false)
+    expect(result.current.datacalls).toEqual(ROWS)
+  })
+
+  it('keeps datacallsLoadFailed false and the rows when a later read fails', async () => {
+    mock.onGet(new RegExp('^/datacalls')).replyOnce(200, { data: ROWS })
+    mock.onGet(new RegExp('^/datacalls')).replyOnce(500)
+
+    const { result } = renderHook(() => useDatacalls(), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+    await waitFor(() => expect(result.current.datacalls).toEqual(ROWS))
+
+    act(() => {
+      result.current.refetchDatacalls()
+    })
+
+    await waitFor(() => expect(result.current.datacallsError).toBe(true))
+    expect(result.current.datacallsLoadFailed).toBe(false)
+    expect(result.current.datacalls).toEqual(ROWS)
+    expect(mock.history.get).toHaveLength(2)
+  })
+})
