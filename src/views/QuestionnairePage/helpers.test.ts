@@ -26,30 +26,113 @@ describe('toSlug', () => {
 })
 
 describe('addSpace', () => {
-  test.each([
+  // Unspaced names paired with the label the JSDoc rules produce. Grouped by
+  // topic; the shared table at the bottom also checks spacing on all of them.
+  const camelCases: Array<[string, string]> = [
     ['AppInventory', 'App Inventory'],
     ['CrossCutting', 'Cross Cutting'],
-  ])('splits CamelCase name %s into words', (input, expected) => {
+    ['SecureDevDeployWorkflow', 'Secure Dev Deploy Workflow'],
+    ['Tier2Access', 'Tier2 Access'],
+    ['Data', 'Data'],
+    ['Logging', 'Logging'],
+  ]
+
+  const mixedCaseWords: Array<[string, string]> = [
+    ['SaaS', 'SaaS'],
+    ['PaaS', 'PaaS'],
+    ['IaaS', 'IaaS'],
+    // A mixed-case word that ends in a capital is split from the next word.
+    ['SaaSIdentity', 'SaaS Identity'],
+    ['CloudSaaSGovernance', 'Cloud SaaS Governance'],
+    ['ManagedSaaS', 'Managed SaaS'],
+    ['PaaSPlatform', 'PaaS Platform'],
+    ['ManagedIaaSHosting', 'Managed IaaS Hosting'],
+    ['DevSecOpsSaaSTools', 'Dev Sec Ops SaaS Tools'],
+    ['DevSecOps', 'Dev Sec Ops'],
+    ['iOSDevices', 'iOSDevices'],
+  ]
+
+  const acronyms: Array<[string, string]> = [
+    ['NPEs', 'NPEs'],
+    ['VMs', 'VMs'],
+    ['APIs', 'APIs'],
+    // No split before an acronym: the capital after "d" is not followed by a
+    // lowercase letter.
+    ['ManagedAPIs', 'ManagedAPIs'],
+  ]
+
+  const ampersands: Array<[string, string]> = [
+    ['R&D', 'R&D'],
+    ['Risk&Compliance', 'Risk & Compliance'],
+    ['RiskManagement&Compliance', 'Risk Management & Compliance'],
+    ['R&DGovernance', 'R&DGovernance'],
+    ['EnterpriseR&D', 'EnterpriseR&D'],
+    ['R&DEnterpriseGovernance', 'R&DEnterprise Governance'],
+    ['Identity&APIs', 'Identity & APIs'],
+    ['APIs&Identity', 'APIs & Identity'],
+    ['API&Identity', 'API&Identity'],
+  ]
+
+  const hyphens: Array<[string, string]> = [
+    ['Application-SecurityTesting', 'Application - Security Testing'],
+    ['Authentication-NPEs', 'Authentication - NPEs'],
+    ['ComplianceMonitoring-VMs', 'Compliance Monitoring - VMs'],
+    ['IdentityStores-APIs', 'Identity Stores - APIs'],
+    ['AccessAuthorization-API', 'Access Authorization - API'],
+    ['Cross-Governance', 'Cross - Governance'],
+    ['Application-SaaSIdentity', 'Application - SaaS Identity'],
+  ]
+
+  test.each(camelCases)('splits CamelCase name %s as %s', (input, expected) => {
     expect(addSpace(input)).toBe(expected)
   })
 
-  test('leaves single-word inputs unchanged', () => {
-    expect(addSpace('Data')).toBe('Data')
+  test.each(mixedCaseWords)(
+    'keeps mixed-case word whole in %s as %s',
+    (input, expected) => {
+      expect(addSpace(input)).toBe(expected)
+    }
+  )
+
+  test.each(acronyms)('keeps acronym whole in %s as %s', (input, expected) => {
+    expect(addSpace(input)).toBe(expected)
   })
+
+  test.each(ampersands)('formats "&" in %s as %s', (input, expected) => {
+    expect(addSpace(input)).toBe(expected)
+  })
+
+  test.each(hyphens)(
+    'puts spaces around the hyphen in %s as %s',
+    (input, expected) => {
+      expect(addSpace(input)).toBe(expected)
+    }
+  )
 
   test.each([
     'Station Cross-Cutting Controls',
     'Fire-Control Application Security',
     'R&D Enterprise Governance',
+    'Risk & Compliance',
+    'Risk &Compliance',
     'SaaS Identity',
+    'Cloud SaaSGovernance',
+    'Managed SaaS',
+    'AppInventory Overview',
   ])('returns name that already has spaces as given: %s', (input) => {
-    const result = addSpace(input)
-    expect(result).toBe(input)
-    expect(result).not.toContain('  ')
+    expect(addSpace(input)).toBe(input)
   })
 
-  test('keeps a digit attached to the word before it', () => {
-    expect(addSpace('Tier2Access')).toBe('Tier2 Access')
+  test.each([
+    ...camelCases,
+    ...mixedCaseWords,
+    ...acronyms,
+    ...ampersands,
+    ...hyphens,
+  ])('leaves no double, leading or trailing space in %s', (input) => {
+    const result = addSpace(input)
+    expect(result).not.toContain('  ')
+    expect(result).toBe(result.trim())
   })
 })
 
