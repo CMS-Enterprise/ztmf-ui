@@ -102,3 +102,34 @@ describe('useDatacalls on a failed load', () => {
     expect(mockedNotify).not.toHaveBeenCalled()
   })
 })
+
+describe('useDatacalls refetchDatacalls', () => {
+  it('reads the list again and clears the error after a failed first read', async () => {
+    const rows = [
+      {
+        datacallid: 2,
+        datacall: 'FY2026',
+        datecreated: '2026-01-01T00:00:00Z',
+        deadline: '2026-09-30T00:00:00Z',
+        fiscal_year: 2026,
+        cadence: 'annual' as const,
+      },
+    ]
+    mock.onGet(new RegExp('^/datacalls')).replyOnce(500)
+    mock.onGet(new RegExp('^/datacalls')).replyOnce(200, { data: rows })
+
+    const { result } = renderHook(() => useDatacalls(), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+    await waitFor(() => expect(result.current.datacallsError).toBe(true))
+    expect(result.current.datacalls).toEqual([])
+
+    act(() => {
+      result.current.refetchDatacalls()
+    })
+
+    await waitFor(() => expect(result.current.datacallsError).toBe(false))
+    expect(result.current.datacalls).toEqual(rows)
+    expect(mock.history.get).toHaveLength(2)
+  })
+})

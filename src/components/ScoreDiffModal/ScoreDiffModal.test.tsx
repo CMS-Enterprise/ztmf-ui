@@ -164,10 +164,113 @@ describe('ScoreDiffModal', () => {
     expect(screen.getByRole('dialog')).toHaveStyle({ width: '1200px' })
   })
 
-  it('shows a spinner while datacalls are loading', () => {
+  it('shows a spinner and no pickers while datacalls are loading', () => {
     mockGet.mockReturnValue(new Promise(() => {}))
     renderWithQueryClient(<ScoreDiffModal {...DEFAULT_PROPS} />)
     expect(screen.getByLabelText('Loading datacalls')).toBeInTheDocument()
+    expect(screen.queryByLabelText('From datacall')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('To datacall')).not.toBeInTheDocument()
+  })
+
+  it('shows an error with a Retry button when the datacalls list fails to load', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url === '/datacalls')
+        return Promise.reject(new Error('Network error'))
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    renderWithQueryClient(<ScoreDiffModal {...DEFAULT_PROPS} />)
+
+    expect(
+      await screen.findByText("Couldn't load data calls.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Loading datacalls')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('From datacall')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('To datacall')).not.toBeInTheDocument()
+  })
+
+  it('reads the datacalls list again on Retry and shows the pickers when it loads', async () => {
+    let fail = true
+    mockGet.mockImplementation((url: string) => {
+      if (url === '/datacalls')
+        return fail
+          ? Promise.reject(new Error('Network error'))
+          : Promise.resolve({ data: { data: DATACALLS } })
+      if (url.includes('/scores/diff'))
+        return Promise.resolve({ data: { data: [DIFF_ENTRY] } })
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    renderWithQueryClient(<ScoreDiffModal {...DEFAULT_PROPS} />)
+    await screen.findByText("Couldn't load data calls.")
+    const datacallCalls = () =>
+      mockGet.mock.calls.filter(([u]: [string]) => u === '/datacalls').length
+    expect(datacallCalls()).toBe(1)
+
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByLabelText('From datacall')).toBeInTheDocument()
+    expect(screen.getByLabelText('To datacall')).toBeInTheDocument()
+    expect(datacallCalls()).toBe(2)
+    expect(
+      screen.queryByText("Couldn't load data calls.")
+    ).not.toBeInTheDocument()
+  })
+
+  it('says there is nothing to compare when the datacalls list is empty', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url === '/datacalls') return Promise.resolve({ data: { data: [] } })
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    renderWithQueryClient(<ScoreDiffModal {...DEFAULT_PROPS} />)
+
+    expect(
+      await screen.findByText('There are no data calls to compare yet.')
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Loading datacalls')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('From datacall')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('To datacall')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Couldn't load data calls.")
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the pickers when a later read of the datacalls list fails', async () => {
+    let fail = false
+    mockGet.mockImplementation((url: string) => {
+      if (url === '/datacalls')
+        return fail
+          ? Promise.reject(new Error('Network error'))
+          : Promise.resolve({ data: { data: DATACALLS } })
+      if (url.includes('/scores/diff'))
+        return Promise.resolve({ data: { data: [DIFF_ENTRY] } })
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    const client = createTestQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <ScoreDiffModal {...DEFAULT_PROPS} />
+      </QueryClientProvider>
+    )
+    await screen.findByLabelText('From datacall')
+
+    fail = true
+    await act(async () => {
+      await client.refetchQueries({ queryKey: queryKeys.datacalls.list() })
+    })
+
+    // Make sure the re-read really failed, so the checks below mean something.
+    expect(client.getQueryState(queryKeys.datacalls.list())?.status).toBe(
+      'error'
+    )
+    expect(screen.getByLabelText('From datacall')).toHaveValue('FY2024')
+    expect(screen.getByLabelText('To datacall')).toHaveValue('FY2025')
+    expect(
+      screen.queryByText("Couldn't load data calls.")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Retry' })
+    ).not.toBeInTheDocument()
   })
 
   it('sets To to selectedDataCallId and From to the prior datacall', async () => {
