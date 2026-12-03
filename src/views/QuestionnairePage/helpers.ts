@@ -116,22 +116,17 @@ export const toSlug = (str: string): string =>
     .replaceAll(' ', '-')
 
 /**
- * Inserts spaces before interior capital letters so the navigation labels
- * read as separate words. Used to render function names from their stored
- * CamelCase form ("AppInventory" -> "App Inventory") without changing
- * the underlying value used in URLs.
- * @param {string} str - The CamelCase input.
- * @returns {string} The space-separated label.
+ * Turns a stored function name into a display label. A CamelCase name
+ * ("AppInventory") gets a space wherever a lowercase letter or digit is
+ * followed by a capital ("App Inventory"). A name that already has a space
+ * is written for display, so it is returned as is. That keeps hyphens, "&"
+ * and mixed-case words like "SaaS" intact. The stored value used in URLs
+ * doesn't change.
+ * @param {string} str - The stored function name.
+ * @returns {string} The label to show.
  */
-export const addSpace = (str: string): string => {
-  for (let i = 0; i < str.length; i++) {
-    if (i > 0 && str[i] === str[i].toUpperCase() && str[i - 1] !== ' ') {
-      str = str.slice(0, i) + ' ' + str.slice(i)
-      i++
-    }
-  }
-  return str
-}
+export const addSpace = (str: string): string =>
+  str.includes(' ') ? str : str.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
 
 /**
  * Format a Date as a relative time string ("just now", "2 min ago",

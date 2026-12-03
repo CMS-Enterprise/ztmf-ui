@@ -26,19 +26,31 @@ describe('toSlug', () => {
 })
 
 describe('addSpace', () => {
-  test('inserts a space before each interior capital letter', () => {
-    expect(addSpace('AppInventory')).toBe('App Inventory')
-    expect(addSpace('CrossCutting')).toBe('Cross Cutting')
+  test.each([
+    ['AppInventory', 'App Inventory'],
+    ['CrossCutting', 'Cross Cutting'],
+  ])('splits CamelCase name %s into words', (input, expected) => {
+    expect(addSpace(input)).toBe(expected)
   })
 
   test('leaves single-word inputs unchanged', () => {
     expect(addSpace('Data')).toBe('Data')
   })
 
-  // The helper is called on API-supplied function names, which are always
-  // CamelCase with no pre-existing spaces - so the "input already contains
-  // spaces" case is not exercised in production and is intentionally not
-  // pinned here.
+  test.each([
+    'Station Cross-Cutting Controls',
+    'Fire-Control Application Security',
+    'R&D Enterprise Governance',
+    'SaaS Identity',
+  ])('returns name that already has spaces as given: %s', (input) => {
+    const result = addSpace(input)
+    expect(result).toBe(input)
+    expect(result).not.toContain('  ')
+  })
+
+  test('keeps a digit attached to the word before it', () => {
+    expect(addSpace('Tier2Access')).toBe('Tier2 Access')
+  })
 })
 
 describe('relativeTimeFrom', () => {
