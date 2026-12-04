@@ -31,6 +31,14 @@ jest.mock('../MySystems/useMySystemsData', () => ({
 }))
 jest.mock('@/components/ScoreSummary/ScoreHero', () => () => null)
 
+// The download is covered in exportSystems.test.ts; here only the scope
+// Home asks for matters.
+const mockExport = jest.fn()
+jest.mock('@/utils/exportSystems', () => ({
+  ...jest.requireActual('@/utils/exportSystems'),
+  exportSystemAnswers: (...args: unknown[]) => mockExport(...args),
+}))
+
 let modalProps: Record<string, unknown> = {}
 jest.mock('../EditSystemModal/EditSystemModal', () => (props: object) => {
   modalProps = props as Record<string, unknown>
@@ -68,9 +76,13 @@ const OPDIVS: OpDiv[] = [
 beforeEach(() => {
   // Empty score and progress responses are enough for the dashboard to leave
   // its loading state and render the header.
-  ;(axiosInstance.get as jest.Mock).mockResolvedValue({ data: { data: [] } })
+  // Home reads the OpDiv list through useOpDivs, so /opdivs answers with it.
+  ;(axiosInstance.get as jest.Mock).mockImplementation((url: string) =>
+    Promise.resolve({ data: { data: url === '/opdivs' ? OPDIVS : [] } })
+  )
   modalProps = {}
   tableProps = {}
+  mockExport.mockReset().mockResolvedValue(undefined)
   mockBandData = actionableBandData()
   window.localStorage.clear()
   Element.prototype.scrollIntoView = jest.fn()
@@ -101,7 +113,6 @@ beforeEach(() => {
       role: 'OWNER',
     } as userData,
     datacenterEnvironments: [],
-    opdivs: OPDIVS,
   }
 })
 
@@ -114,7 +125,7 @@ test('the Add system modal receives the shared OpDiv list', async () => {
   expect(modalProps.open).toBe(true)
   expect(modalProps.mode).toBe('create')
   // The full list, inactive included: the modal filters to active itself.
-  expect(modalProps.opdivs).toEqual(OPDIVS)
+  await waitFor(() => expect(modalProps.opdivs).toEqual(OPDIVS))
 })
 
 // On a cold load the data calls have not arrived, so the selection is empty
@@ -236,5 +247,67 @@ describe('the summary band tiles', () => {
     expect(
       screen.queryByRole('button', { name: /^Not started/ })
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('the Export CSV button', () => {
+  const selectRows = (ids: number[]) =>
+    act(() => {
+      ;(tableProps.onSelectionChange as (rows: number[]) => void)(ids)
+    })
+
+  it('exports every system in the active call when nothing is selected', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Home />)
+
+    await user.click(await screen.findByRole('button', { name: 'Export CSV' }))
+
+    expect(mockExport).toHaveBeenCalledWith(5, undefined)
+  })
+
+  it('exports just the selected systems', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Home />)
+    await screen.findByRole('button', { name: 'Export CSV' })
+
+    selectRows([1, 2])
+    await user.click(screen.getByRole('button', { name: 'Export CSV (2)' }))
+
+    expect(mockExport).toHaveBeenCalledTimes(1)
+    expect(mockExport).toHaveBeenCalledWith(5, [1, 2])
+  })
+
+  // The export endpoint is per call, so a selection with scores in two calls
+  // has no single target and the button stays off rather than guessing.
+  it('is disabled when the selection spans more than one data call', async () => {
+    mockCtx.activeDatacallIds = [5, 4]
+    ;(axiosInstance.get as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/opdivs') return Promise.resolve({ data: { data: OPDIVS } })
+      if (url === '/scores/aggregate?datacallid=5') {
+        return Promise.resolve({
+          data: { data: [{ datacallid: 5, fismasystemid: 1, systemscore: 3 }] },
+        })
+      }
+      if (url === '/scores/aggregate?datacallid=4') {
+        return Promise.resolve({
+          data: { data: [{ datacallid: 4, fismasystemid: 2, systemscore: 2 }] },
+        })
+      }
+      return Promise.resolve({ data: { data: [] } })
+    })
+    renderWithProviders(<Home />)
+    await screen.findByRole('button', { name: 'Export CSV' })
+    await waitFor(() =>
+      expect(tableProps.systemCallMap).toEqual({ 1: [5], 2: [4] })
+    )
+
+    selectRows([1])
+    expect(screen.getByRole('button', { name: 'Export CSV (1)' })).toBeEnabled()
+
+    selectRows([1, 2])
+    expect(
+      screen.getByRole('button', { name: 'Export CSV (2)' })
+    ).toBeDisabled()
+    expect(mockExport).not.toHaveBeenCalled()
   })
 })

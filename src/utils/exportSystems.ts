@@ -1,4 +1,5 @@
 import axiosInstance from '@/axiosConfig'
+import { apiPaths } from '@/api/keys'
 
 /**
  * Builds the datacall export URL. With no system ids the URL exports every
@@ -11,11 +12,10 @@ export function buildExportUrl(
   datacallId: number,
   fsids?: Array<number | string>
 ): string {
-  let url = `/datacalls/${datacallId}/export`
-  if (fsids && fsids.length > 0) {
-    url += '?' + fsids.map((id) => `fsids=${id}`).join('&')
-  }
-  return url
+  // The shared path factory builds the query with URLSearchParams. Numeric ids
+  // need no escaping, so the result matches the old hand-joined string and the
+  // OpDiv dashboard's URL-length check measures the same thing as before.
+  return apiPaths.datacalls.export(datacallId, fsids ?? [])
 }
 
 /**

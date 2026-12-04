@@ -23,6 +23,13 @@ const HISTORY_STALE_MS = 5 * 60_000
 const HISTORY_GC_MS = 10 * 60_000
 
 /**
+ * How long one system's aggregates stay fresh. Every score write invalidates
+ * the `scores` prefix, so a saved answer still shows up at once; this only
+ * spares the refetch when moving between System Detail and Pillar Scores.
+ */
+const SYSTEM_AGGREGATES_STALE_MS = 5 * 60_000
+
+/**
  * Fetches score aggregates. Omitting `datacallId` returns the full per-cycle
  * series - see `apiPaths.scores.history`.
  *
@@ -242,6 +249,55 @@ export function usePillarAggregates(
         signal
       ),
     enabled: datacallId !== undefined && options.enabled !== false,
+  })
+}
+
+/**
+ * Fetches every data call's aggregate for one system, pillars included.
+ * @param {number} systemId - The FISMA system.
+ * @param {AbortSignal} [signal] - Abort signal from the query.
+ * @returns {Promise<ScoreAggregate[]>} One row per scored data call.
+ */
+export async function fetchSystemAggregates(
+  systemId: number,
+  signal?: AbortSignal
+): Promise<ScoreAggregate[]> {
+  const response = await axiosInstance.get<{ data: ScoreAggregate[] | null }>(
+    apiPaths.scores.aggregateBySystem(systemId),
+    { signal }
+  )
+  return response.data.data ?? []
+}
+
+/**
+ * One system's aggregates across every data call, with pillar scores. Feeds
+ * the System Detail score hero and the Pillar Scores page, which share the
+ * cache entry.
+ *
+ * Pass `enabled` from the page's system lookup: a system outside the
+ * caller's scope answers 403 here, and the permission snackbar that raises
+ * would sit on top of the page's own not-found state.
+ *
+ * Silent at the cache boundary. Both pages render an unscored system the same
+ * way whether the read failed or there is nothing to show, which is how they
+ * behaved before they read through the query layer.
+ *
+ * @param {number} [systemId] - The FISMA system; disabled when missing or NaN.
+ * @param {QueryHookOptions} [options] - `enabled`, for the lookup gate.
+ * @returns {UseQueryResult<ScoreAggregate[]>} The query result.
+ */
+export function useSystemAggregates(
+  systemId: number | undefined,
+  options: QueryHookOptions = {}
+): UseQueryResult<ScoreAggregate[]> {
+  const ready =
+    systemId !== undefined && Number.isFinite(systemId) && systemId > 0
+  return useQuery({
+    queryKey: queryKeys.scores.aggregateBySystem(systemId ?? 0),
+    queryFn: ({ signal }) => fetchSystemAggregates(systemId as number, signal),
+    enabled: ready && options.enabled !== false,
+    staleTime: SYSTEM_AGGREGATES_STALE_MS,
+    meta: { suppressErrorNotification: true },
   })
 }
 

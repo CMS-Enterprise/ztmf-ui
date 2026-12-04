@@ -45,6 +45,29 @@ describe('buildExportUrl', () => {
     expect(url).toContain('fsids=2')
     expect(url).not.toMatch(/\/export$/)
   })
+
+  // The OpDiv dashboard measures this string against MAX_EXPORT_URL_LENGTH to
+  // decide whether the ids fit, so its exact spelling for numeric ids matters,
+  // not just which params it carries.
+  it('spells numeric ids as repeated fsids params in the given order', () => {
+    expect(buildExportUrl(42, [1, 2])).toBe(
+      '/datacalls/42/export?fsids=1&fsids=2'
+    )
+    expect(buildExportUrl(42, ['3', '4'])).toBe(
+      '/datacalls/42/export?fsids=3&fsids=4'
+    )
+  })
+
+  it('matches the hand-joined url for a long id list, so the length check is unchanged', () => {
+    const ids = Array.from({ length: 1500 }, (_, i) => 1000 + i)
+    const handJoined =
+      '/datacalls/42/export?' + ids.map((id) => `fsids=${id}`).join('&')
+
+    const url = buildExportUrl(42, ids)
+
+    expect(url).toBe(handJoined)
+    expect(url.length).toBe(handJoined.length)
+  })
 })
 
 describe('exportSystemAnswers', () => {

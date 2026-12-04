@@ -12,7 +12,7 @@ jest.mock('@/axiosConfig', () => {
   return { __esModule: true, default: axios.create({ baseURL: '/api/v1/' }) }
 })
 
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { createTestQueryClient } from '@/test-utils/createTestQueryClient'
 import { queryWrapper } from '@/test-utils/queryWrapper'
 import axiosInstance from '@/axiosConfig'
@@ -23,7 +23,9 @@ import {
   useDatacallAggregates,
   useDatacallProgress,
   useScoreDiff,
+  useSystemAggregates,
 } from './scores'
+import { apiPaths, queryKeys } from '@/api/keys'
 
 const mock = new MockAdapter(axiosInstance)
 const mockedNotify = notify as jest.Mock
@@ -190,6 +192,151 @@ describe('useScoreDiff', () => {
     mock.onGet(diffUrl).reply(500)
 
     const { result } = renderHook(() => useScoreDiff(4, 5, 1002), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(mockedNotify).not.toHaveBeenCalled()
+  })
+})
+
+describe('useSystemAggregates', () => {
+  const DEATH_STAR = 1138
+  const systemUrl = apiPaths.scores.aggregateBySystem(DEATH_STAR)
+  const ROWS = [{ datacallid: 5, fismasystemid: DEATH_STAR, systemscore: 3.4 }]
+
+  afterEach(() => jest.useRealTimers())
+
+  it('reads every call for the system, pillars included', async () => {
+    mock.onGet(systemUrl).reply(200, { data: ROWS })
+
+    const { result } = renderHook(() => useSystemAggregates(DEATH_STAR), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toEqual(ROWS)
+    expect(mock.history.get.map((r) => r.url)).toEqual([systemUrl])
+    expect(systemUrl).toBe(
+      `/scores/aggregate?fismasystemid=${DEATH_STAR}&include_pillars=true`
+    )
+  })
+
+  it('coerces a null envelope to an empty list', async () => {
+    mock.onGet(systemUrl).reply(200, { data: null })
+
+    const { result } = renderHook(() => useSystemAggregates(DEATH_STAR), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toEqual([])
+  })
+
+  // A route param that is missing or not a number parses to undefined, NaN or
+  // 0, and none of those names a system.
+  it.each([
+    ['undefined', undefined],
+    ['NaN', Number.NaN],
+    ['0', 0],
+  ])('sends nothing when the id is %s', async (_label, id) => {
+    mock.onGet(/\/scores\/aggregate/).reply(200, { data: ROWS })
+
+    const { result } = renderHook(() => useSystemAggregates(id), {
+      wrapper: queryWrapper(createTestQueryClient()),
+    })
+
+    await new Promise((r) => setTimeout(r, 30))
+    expect(result.current.fetchStatus).toBe('idle')
+    expect(mock.history.get).toHaveLength(0)
+  })
+
+  // The pages pass the system lookup here, so a system outside the caller's
+  // scope never gets the 403 that would raise the permission snackbar.
+  it('waits while enabled is false and reads once it turns true', async () => {
+    mock.onGet(systemUrl).reply(200, { data: ROWS })
+
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useSystemAggregates(DEATH_STAR, { enabled }),
+      {
+        wrapper: queryWrapper(createTestQueryClient()),
+        initialProps: { enabled: false },
+      }
+    )
+
+    await new Promise((r) => setTimeout(r, 30))
+    expect(mock.history.get).toHaveLength(0)
+
+    rerender({ enabled: true })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(mock.history.get).toHaveLength(1)
+  })
+
+  it('caches under the shared aggregateBySystem key', async () => {
+    mock.onGet(systemUrl).reply(200, { data: ROWS })
+    const client = createTestQueryClient()
+
+    const { result } = renderHook(() => useSystemAggregates(DEATH_STAR), {
+      wrapper: queryWrapper(client),
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(
+      client.getQueryData(queryKeys.scores.aggregateBySystem(DEATH_STAR))
+    ).toEqual(ROWS)
+  })
+
+  // System Detail and Pillar Scores mount this one after the other, so the
+  // second page should read what the first one loaded.
+  it('serves a second mount within five minutes from the cache', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+    mock.onGet(systemUrl).reply(200, { data: ROWS })
+    const wrapper = queryWrapper(createTestQueryClient())
+
+    const first = renderHook(() => useSystemAggregates(DEATH_STAR), {
+      wrapper,
+    })
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true))
+    first.unmount()
+
+    act(() => {
+      jest.advanceTimersByTime(4 * 60_000)
+    })
+
+    const second = renderHook(() => useSystemAggregates(DEATH_STAR), {
+      wrapper,
+    })
+    expect(second.result.current.data).toEqual(ROWS)
+    expect(second.result.current.isStale).toBe(false)
+    expect(mock.history.get).toHaveLength(1)
+  })
+
+  it('refetches on a mount once the five minutes have passed', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+    mock.onGet(systemUrl).reply(200, { data: ROWS })
+    const wrapper = queryWrapper(createTestQueryClient())
+
+    const first = renderHook(() => useSystemAggregates(DEATH_STAR), {
+      wrapper,
+    })
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true))
+    // The first page stays mounted so the entry cannot be garbage collected;
+    // only its age decides whether the next mount goes to the network.
+
+    act(() => {
+      jest.advanceTimersByTime(5 * 60_000 + 1)
+    })
+
+    renderHook(() => useSystemAggregates(DEATH_STAR), { wrapper })
+    await waitFor(() => expect(mock.history.get).toHaveLength(2))
+  })
+
+  // Both pages render an unscored system the same way whether the read failed
+  // or there was nothing to show, so a toast would only add noise.
+  it('keeps a failed read out of the global snackbar', async () => {
+    mock.onGet(systemUrl).reply(500)
+
+    const { result } = renderHook(() => useSystemAggregates(DEATH_STAR), {
       wrapper: queryWrapper(createTestQueryClient()),
     })
 

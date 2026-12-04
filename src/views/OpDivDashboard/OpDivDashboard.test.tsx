@@ -13,6 +13,8 @@ import { renderWithProviders } from '@/test-utils/renderWithProviders'
 import { queryKeys } from '@/api/keys'
 import type { FismaSystemType, OpDiv, UserRole, userData } from '@/types'
 import { EXTREMES_PER_END } from './opdivAggregates'
+import { ERROR_MESSAGES } from '@/constants'
+import { markAuthHandled } from '@/utils/notify'
 
 const OPDIV: OpDiv = {
   opdiv_id: 7,
@@ -713,6 +715,34 @@ describe('OpDivDashboard', () => {
       ]
       renderWithProviders(<OpDivDashboard />)
       expect(screen.getByRole('button', { name: /^export$/i })).toBeDisabled()
+    })
+
+    it('shows the try-again toast when the export fails', async () => {
+      mockExport.mockRejectedValueOnce(new Error('Thermal exhaust port hit'))
+      renderWithProviders(<OpDivDashboard />)
+      await userEvent.click(screen.getByRole('button', { name: /^export$/i }))
+      await waitFor(() =>
+        expect(mockNotify).toHaveBeenCalledWith(
+          ERROR_MESSAGES.tryAgain,
+          'warning',
+          { autoHideDuration: 4000 }
+        )
+      )
+      // The button comes back once the failed export settles.
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /^export$/i })).toBeEnabled()
+      )
+    })
+
+    it('leaves an auth-handled export failure to the interceptor', async () => {
+      mockExport.mockRejectedValueOnce(markAuthHandled(new Error('Forbidden')))
+      renderWithProviders(<OpDivDashboard />)
+      await userEvent.click(screen.getByRole('button', { name: /^export$/i }))
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /^export$/i })).toBeEnabled()
+      )
+      expect(mockExport).toHaveBeenCalledTimes(1)
+      expect(mockNotify).not.toHaveBeenCalled()
     })
   })
 
