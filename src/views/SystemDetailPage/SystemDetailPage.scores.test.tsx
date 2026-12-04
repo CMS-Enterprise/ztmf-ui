@@ -135,5 +135,10 @@ it('reads the scores from the cache when moving on to Pillar Scores', async () =
   expect(
     await screen.findByRole('link', { name: 'System Info' })
   ).toBeInTheDocument()
+  // The scores block only replaces its spinner once the page has the data.
+  // From the cache that is right away; from the network it waits on a
+  // response, and the request is in the history before that response lands.
+  // So once this text shows, a second request would already be counted.
+  expect(await screen.findByText('No score data available')).toBeInTheDocument()
   expect(scoreRequests()).toHaveLength(1)
 })
