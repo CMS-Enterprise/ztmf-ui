@@ -44,6 +44,12 @@ footer {
   align-items: center !important;
 }
 
+// A long breadcrumb trail (the questionnaire's runs six deep) wraps onto a
+// second line in a narrow window instead of running off the right edge.
+.MuiBreadcrumbs-ol {
+  flex-wrap: wrap !important;
+}
+
 // CMS DSG resets `label, legend { display: block; margin-block: 1.5em 0 }` and
 // stamps cursor/font-weight on every <label>. That collides with MUI's
 // floating-label pattern in two ways:

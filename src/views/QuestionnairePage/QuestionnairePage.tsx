@@ -1195,7 +1195,12 @@ export default function QuestionnarePage() {
         title={
           <Box
             component="span"
-            sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 1 }}
+            sx={{
+              display: 'inline-flex',
+              flexWrap: 'wrap',
+              alignItems: 'baseline',
+              columnGap: 1,
+            }}
           >
             <Box component="span" sx={{ color: colors.ink }}>
               {systemName}
