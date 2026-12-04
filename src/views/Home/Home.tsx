@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/api/keys'
 import { useDatacallAggregates, useDatacallProgress } from '@/utils/scores'
 import { useContextProp } from '../Title/Context'
+import { useOpDivs } from '@/utils/opdivs'
 import { Box, Button, CircularProgress, Typography } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
 import AddIcon from '@mui/icons-material/Add'
@@ -52,8 +53,10 @@ export default function HomePageContainer() {
     fismaSystems,
     userInfo,
     datacenterEnvironments,
-    opdivs,
   } = useContextProp()
+  // The inactive-inclusive list Title loads for the app: same key, so this
+  // reads the shared cache entry rather than making a second request.
+  const { opdivs } = useOpDivs(true)
   const activeDataCallId = selectedDatacall?.datacallid ?? latestDataCallId
   const datacallName = selectedDatacall?.datacall ?? ''
   const systemCount = fismaSystems.length

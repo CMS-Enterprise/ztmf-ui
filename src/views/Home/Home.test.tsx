@@ -68,7 +68,10 @@ const OPDIVS: OpDiv[] = [
 beforeEach(() => {
   // Empty score and progress responses are enough for the dashboard to leave
   // its loading state and render the header.
-  ;(axiosInstance.get as jest.Mock).mockResolvedValue({ data: { data: [] } })
+  // Home reads the OpDiv list through useOpDivs, so /opdivs answers with it.
+  ;(axiosInstance.get as jest.Mock).mockImplementation((url: string) =>
+    Promise.resolve({ data: { data: url === '/opdivs' ? OPDIVS : [] } })
+  )
   modalProps = {}
   tableProps = {}
   mockBandData = actionableBandData()
@@ -101,7 +104,6 @@ beforeEach(() => {
       role: 'OWNER',
     } as userData,
     datacenterEnvironments: [],
-    opdivs: OPDIVS,
   }
 })
 
@@ -114,7 +116,7 @@ test('the Add system modal receives the shared OpDiv list', async () => {
   expect(modalProps.open).toBe(true)
   expect(modalProps.mode).toBe('create')
   // The full list, inactive included: the modal filters to active itself.
-  expect(modalProps.opdivs).toEqual(OPDIVS)
+  await waitFor(() => expect(modalProps.opdivs).toEqual(OPDIVS))
 })
 
 // On a cold load the data calls have not arrived, so the selection is empty
