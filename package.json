@@ -223,7 +223,7 @@
     "brace-expansion": "^1.1.18",
     "@tootallnate/once": "^3.0.1",
     "follow-redirects": "^1.16.0",
-    "ws": "^8.21.0",
+    "ws": "^8.23.1",
     "@babel/core": "^7.29.6",
     "postcss": "^8.5.23",
     "shell-quote": "^1.9.0",
