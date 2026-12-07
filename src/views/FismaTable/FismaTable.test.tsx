@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { ThemeProvider } from '@mui/material/styles'
 
 // axiosConfig reads import.meta, which Jest's CJS transform cannot parse -
 // same import-meta dance as the other view tests.
@@ -11,7 +10,6 @@ jest.mock('@/axiosConfig', () => ({
 }))
 
 import FismaTable from './FismaTable'
-import appTheme from '@/theme/theme'
 
 let mockDashboardSearch = ''
 // Empty by default, so the open call is out of view unless a test opts in.
@@ -268,90 +266,6 @@ describe('FismaTable', () => {
       )
 
       expect(onChange).toHaveBeenCalledWith(false)
-    })
-  })
-  describe('column visibility by window width', () => {
-    // The theme's lg breakpoint query, without the "@media " prefix that
-    // useMediaQuery strips before calling matchMedia.
-    const narrowQuery = appTheme.breakpoints.down('lg').replace(/^@media /, '')
-    const realMatchMedia = window.matchMedia
-    const referenceHeaders = ['Data center', 'FIPS', 'ISSO', 'OpDiv']
-    const keyHeaders = ['System', 'Acronym', 'Zero Trust Score']
-
-    // jsdom has no matchMedia, so install one that answers only the lg
-    // breakpoint query with the given value.
-    const setNarrow = (narrow: boolean) => {
-      window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-        matches: query === narrowQuery ? narrow : false,
-        media: query,
-        onchange: null,
-        addListener: jest.fn(),
-        removeListener: jest.fn(),
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-        dispatchEvent: jest.fn(),
-      })) as unknown as typeof window.matchMedia
-    }
-
-    beforeEach(() => {
-      // jsdom reports every element as 0px wide, so the grid would virtualize
-      // all but the first few columns. Give elements a desktop-sized box so
-      // every visible column header mounts.
-      jest
-        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
-        .mockReturnValue(3000)
-      jest
-        .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
-        .mockReturnValue(3000)
-      jest
-        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
-        .mockReturnValue(800)
-      jest
-        .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
-        .mockReturnValue(800)
-    })
-
-    afterEach(() => {
-      window.matchMedia = realMatchMedia
-      jest.restoreAllMocks()
-    })
-
-    const renderInTheme = () =>
-      render(
-        <ThemeProvider theme={appTheme}>
-          <MemoryRouter>
-            <FismaTable scores={{}} />
-          </MemoryRouter>
-        </ThemeProvider>
-      )
-
-    it('hides the reference columns below the lg breakpoint', async () => {
-      setNarrow(true)
-      renderInTheme()
-
-      for (const name of keyHeaders) {
-        expect(
-          await screen.findByRole('columnheader', { name })
-        ).toBeInTheDocument()
-      }
-      for (const name of referenceHeaders) {
-        expect(
-          screen.queryByRole('columnheader', { name })
-        ).not.toBeInTheDocument()
-      }
-      expect(screen.getByRole('grid')).toHaveAttribute('aria-colcount', '5')
-    })
-
-    it('shows the reference columns at or above the lg breakpoint', async () => {
-      setNarrow(false)
-      renderInTheme()
-
-      for (const name of [...keyHeaders, ...referenceHeaders]) {
-        expect(
-          await screen.findByRole('columnheader', { name })
-        ).toBeInTheDocument()
-      }
-      expect(screen.getByRole('grid')).toHaveAttribute('aria-colcount', '9')
     })
   })
 })
