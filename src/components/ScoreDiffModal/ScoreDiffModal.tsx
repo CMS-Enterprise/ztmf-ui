@@ -46,7 +46,8 @@ const ScoreDiffModal: React.FC<ScoreDiffModalProps> = ({
   // Shared with the rest of the app, so opening this costs no request when
   // the layout has already read the list, and the deadline sort comes from
   // the hook's select rather than being repeated here.
-  const { datacalls } = useDatacalls({ enabled: open })
+  const { datacalls, datacallsLoaded, datacallsLoadFailed, refetchDatacalls } =
+    useDatacalls({ enabled: open })
   const [fromDatacall, setFromDatacall] = useState<datacall | null>(null)
   const [toDatacall, setToDatacall] = useState<datacall | null>(null)
   // Gated on open like the datacalls read above. This dialog stays mounted
@@ -224,8 +225,31 @@ const ScoreDiffModal: React.FC<ScoreDiffModalProps> = ({
         </Typography>
       </Box>
 
-      {/* Picker row - hidden behind a spinner until datacalls are loaded */}
-      {datacalls.length === 0 || !seeded ? (
+      {/* Picker row. The spinner shows only while the list is loading, or
+          for the one render before the pickers are seeded. A failed read and
+          an empty list each get their own message. A failed background
+          refetch keeps the list it already has, so the pickers (or the empty
+          message) stay. A retry after a failed first load puts the query
+          back to pending, so the spinner shows while it runs. */}
+      {datacallsLoadFailed ? (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={refetchDatacalls}>
+              Retry
+            </Button>
+          }
+        >
+          Couldn&apos;t load data calls.
+        </Alert>
+      ) : datacallsLoaded && datacalls.length === 0 ? (
+        <Box textAlign="center" py={2}>
+          <Typography variant="body1" color="text.secondary">
+            There are no data calls to compare yet.
+          </Typography>
+        </Box>
+      ) : !datacallsLoaded || !seeded ? (
         <Box display="flex" justifyContent="center" py={2}>
           <CircularProgress size={24} aria-label="Loading datacalls" />
         </Box>
