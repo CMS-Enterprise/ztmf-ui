@@ -52,8 +52,18 @@ export default function useHorizontalOverflow(
         setMoreRight(box ? hasMoreToRight(box) : false)
       })
     }
+    // Exposed as a CSS variable on the container, set right away rather
+    // than in the next frame, so styles that follow the scroll do not lag
+    // a frame behind it.
+    const onScroll = (event: Event) => {
+      const box = container.querySelector<HTMLElement>(selector)
+      if (box && event.target === box) {
+        container.style.setProperty('--scroll-left', `${box.scrollLeft}px`)
+      }
+      measure()
+    }
     measure()
-    container.addEventListener('scroll', measure, true)
+    container.addEventListener('scroll', onScroll, true)
     // Window resizes change the box width; new rows and columns change the
     // content width without resizing anything.
     const resize = new ResizeObserver(measure)
@@ -62,7 +72,7 @@ export default function useHorizontalOverflow(
     mutation.observe(container, { childList: true, subtree: true })
     return () => {
       cancelAnimationFrame(frame)
-      container.removeEventListener('scroll', measure, true)
+      container.removeEventListener('scroll', onScroll, true)
       resize.disconnect()
       mutation.disconnect()
     }

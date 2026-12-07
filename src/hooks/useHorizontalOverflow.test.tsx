@@ -51,6 +51,18 @@ function Probe({ showInner = true }: { showInner?: boolean }) {
   )
 }
 
+// Same as Probe, plus a second scrolling element that does not match the
+// selector, such as a scrollable cell or panel inside the grid.
+function ProbeWithOther() {
+  const [ref] = useHorizontalOverflow('.scroller')
+  return (
+    <div ref={ref} data-testid="container">
+      <div className="scroller" data-testid="inner" />
+      <div className="other" data-testid="other" />
+    </div>
+  )
+}
+
 const result = () => screen.getByTestId('result').textContent
 
 // Lets queued observer callbacks run, then fires the pending animation frame
@@ -129,6 +141,42 @@ describe('useHorizontalOverflow', () => {
     expect(result()).toBe('false')
   })
 
+  it('sets --scroll-left on the container as soon as the inner element scrolls', async () => {
+    await renderWith(overflowing)
+    const container = screen.getByTestId('container')
+    const inner = screen.getByTestId('inner')
+
+    setBox(inner, { ...overflowing, scrollLeft: 120 })
+    fireEvent.scroll(inner)
+
+    // No frame has run yet, so the value must have been written inside the
+    // scroll listener itself.
+    expect(container.style.getPropertyValue('--scroll-left')).toBe('120px')
+  })
+
+  it('ignores scrolls from other elements inside the container', async () => {
+    render(<ProbeWithOther />)
+    setBox(screen.getByTestId('inner'), overflowing)
+    await flushFrame()
+    const container = screen.getByTestId('container')
+    const inner = screen.getByTestId('inner')
+    const other = screen.getByTestId('other')
+
+    // Even with the inner element scrolled, a scroll that started somewhere
+    // else should not write the variable.
+    setBox(inner, { ...overflowing, scrollLeft: 120 })
+    setBox(other, { ...overflowing, scrollLeft: 300 })
+    fireEvent.scroll(other)
+    expect(container.style.getPropertyValue('--scroll-left')).toBe('')
+
+    // Once set by the inner element, a later scroll elsewhere leaves it alone.
+    fireEvent.scroll(inner)
+    expect(container.style.getPropertyValue('--scroll-left')).toBe('120px')
+    setBox(inner, { ...overflowing, scrollLeft: 200 })
+    fireEvent.scroll(other)
+    expect(container.style.getPropertyValue('--scroll-left')).toBe('120px')
+  })
+
   it('reports false when nothing matches the selector', async () => {
     render(<Probe showInner={false} />)
     await flushFrame()
@@ -175,6 +223,13 @@ describe('useHorizontalOverflow', () => {
       expect.any(Function),
       true
     )
+    // The removed function has to be the one that was added. If it were
+    // not, a scroll after unmount would still reach the hook and write the
+    // CSS variable.
+    const inner = container.querySelector<HTMLElement>('.scroller')!
+    setBox(inner, { ...overflowing, scrollLeft: 120 })
+    fireEvent.scroll(inner)
+    expect(container.style.getPropertyValue('--scroll-left')).toBe('')
     expect(resizeInstances[0].disconnect).toHaveBeenCalled()
     expect(mutationDisconnect).toHaveBeenCalled()
     expect(cancelFrame).toHaveBeenCalled()

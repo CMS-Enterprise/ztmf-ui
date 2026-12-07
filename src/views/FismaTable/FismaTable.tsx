@@ -7,7 +7,7 @@ import {
 } from '@mui/x-data-grid'
 import useAccessibleGrid from '@/hooks/useAccessibleGrid'
 import useHorizontalOverflow from '@/hooks/useHorizontalOverflow'
-import { alpha } from '@mui/material/styles'
+import { alpha, type Theme } from '@mui/material/styles'
 import Tooltip from '@mui/material/Tooltip'
 import {
   Alert,
@@ -1064,6 +1064,9 @@ export default function FismaTable({
               : undefined
           }
           disableColumnSelector
+          // Render every column, not just the ones on screen, so the sticky
+          // actions column is always in the DOM while the grid scrolls.
+          columnBuffer={columns.length}
           // Each table already has its own search + filters in the toolbar.
           // The DataGrid's per-column 3-dot menu adds nothing here and its
           // built-in filter popup conflicts with the CMS DSG global styles
@@ -1077,19 +1080,57 @@ export default function FismaTable({
           sx={{
             height: '100%',
             border: 'none',
-            // On a narrow window the grid scrolls sideways. A soft shade on
-            // the right edge shows there are more columns until the user
-            // reaches the last one.
-            '&.has-more-right .MuiDataGrid-main::after': {
-              content: '""',
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              width: 32,
-              zIndex: 5,
-              pointerEvents: 'none',
-              background: `linear-gradient(to right, transparent, ${alpha(colors.neutral900, 0.12)})`,
+            // On a narrow window the grid scrolls sideways. The actions
+            // column sticks to the right edge so the row's buttons stay in
+            // reach, and a soft shade on its left shows there are more
+            // columns under it until the user reaches the last one. Pinning
+            // is a DataGrid Pro feature, so this is plain CSS sticky. The
+            // cell needs a solid background to hide what scrolls under it,
+            // so the row's hover and selected tints are layered on white.
+            '& .MuiDataGrid-row': {
+              '--actions-tint': 'transparent',
+            },
+            '& .MuiDataGrid-row:hover': {
+              '--actions-tint': (theme: Theme) => theme.palette.action.hover,
+            },
+            '& .MuiDataGrid-row.Mui-selected': {
+              '--actions-tint': (theme: Theme) =>
+                alpha(
+                  theme.palette.primary.main,
+                  theme.palette.action.selectedOpacity
+                ),
+            },
+            '& .MuiDataGrid-row.Mui-selected:hover': {
+              '--actions-tint': (theme: Theme) =>
+                alpha(
+                  theme.palette.primary.main,
+                  theme.palette.action.selectedOpacity +
+                    theme.palette.action.hoverOpacity
+                ),
+            },
+            '& .MuiDataGrid-cell[data-field="actions"], & .MuiDataGrid-columnHeader[data-field="actions"]':
+              {
+                position: 'sticky',
+                right: 0,
+                zIndex: 2,
+              },
+            '& .MuiDataGrid-cell[data-field="actions"]': {
+              backgroundColor: colors.white,
+              backgroundImage:
+                'linear-gradient(var(--actions-tint), var(--actions-tint))',
+            },
+            '& .past-call-row .MuiDataGrid-cell[data-field="actions"]': {
+              backgroundColor: colors.neutral50,
+            },
+            // The grid moves its header row with a transform instead of
+            // scrolling it, so sticky alone leaves the header behind. Shift
+            // it back by the body's scroll distance.
+            '& .MuiDataGrid-columnHeader[data-field="actions"]': {
+              backgroundColor: colors.neutral50,
+              transform: 'translateX(var(--scroll-left, 0px))',
+            },
+            '&.has-more-right [data-field="actions"]': {
+              boxShadow: `inset 1px 0 0 ${colors.neutral200}, -12px 0 12px -12px ${alpha(colors.neutral900, 0.3)}`,
             },
             '& .MuiDataGrid-columnHeaders': {
               backgroundColor: colors.neutral50,
