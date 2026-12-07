@@ -9,10 +9,10 @@ import {
 } from './bannerDismissal'
 
 /**
- * Fallback copy shown in any non-production environment (dev, impl, local) when
+ * Fallback copy shown in any non-production environment (dev, local) when
  * no override is supplied. Deliberately mode-neutral: the deployed dev
  * environment layers on testing-specific wording via VITE_DEV_BANNER_MESSAGE,
- * while impl and local fall back to this generic notice.
+ * while local falls back to this generic notice.
  */
 const DEFAULT_MESSAGE =
   "You're in a ZTMF non-production environment, not the live site. Records here " +

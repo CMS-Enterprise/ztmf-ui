@@ -8,14 +8,14 @@ import type { AppConfig } from '@/types'
 const CONFIG = {
   //* Feature flags
   IDP_ENABLED: String(import.meta.env.VITE_IDP_ENABLED) === 'true',
-  // ZTMF Insights "How to fix" remediation. Set true only on the impl build
-  // (VITE_INSIGHTS_SUGGEST_FIX_ENABLED in ui.yml); unset elsewhere → false.
+  // ZTMF Insights "How to fix" remediation. Off in every build until we decide
+  // to offer fixes; VITE_INSIGHTS_SUGGEST_FIX_ENABLED in ui.yml turns it on.
   INSIGHTS_SUGGEST_FIX_ENABLED:
     String(import.meta.env.VITE_INSIGHTS_SUGGEST_FIX_ENABLED) === 'true',
 
   //* Environment
-  // Vite's build mode is 'production' only for `yarn build:prod`; local dev,
-  // AWS dev, and impl all resolve to non-production modes.
+  // Vite's build mode is 'production' only for `yarn build:prod`; local dev
+  // and AWS dev resolve to non-production modes.
   IS_NONPROD: import.meta.env.MODE !== 'production',
 
   //* Development banner overrides (blank in the repo by design)

@@ -5,8 +5,8 @@ const DISMISSAL_KEY = 'ztmf_banner_dismissed'
 
 const DEFAULT_VERSION = 'default'
 
-// The copy stamp only re-fires when the wording changes, and impl never sets an
-// override - its stamp is permanently DEFAULT_VERSION, so a dismissal there
+// The copy stamp only re-fires when the wording changes, and an environment
+// with no override keeps DEFAULT_VERSION permanently, so a dismissal there
 // would otherwise last forever. The TTL bounds every environment regardless.
 const TTL_MS = 7 * 24 * 60 * 60 * 1000
 
