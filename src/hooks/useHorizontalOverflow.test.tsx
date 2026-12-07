@@ -1,0 +1,182 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import useHorizontalOverflow, { hasMoreToRight } from './useHorizontalOverflow'
+
+describe('hasMoreToRight', () => {
+  it('is true when content runs past the right edge', () => {
+    expect(
+      hasMoreToRight({ scrollLeft: 0, clientWidth: 400, scrollWidth: 1000 })
+    ).toBe(true)
+  })
+
+  it('is false when scrolled all the way right', () => {
+    expect(
+      hasMoreToRight({ scrollLeft: 600, clientWidth: 400, scrollWidth: 1000 })
+    ).toBe(false)
+  })
+
+  it('ignores a one pixel shortfall left by rounding', () => {
+    expect(
+      hasMoreToRight({ scrollLeft: 599, clientWidth: 400, scrollWidth: 1000 })
+    ).toBe(false)
+    // Two pixels short is real content, not rounding.
+    expect(
+      hasMoreToRight({ scrollLeft: 598, clientWidth: 400, scrollWidth: 1000 })
+    ).toBe(true)
+  })
+
+  it('is false when the content fits', () => {
+    expect(
+      hasMoreToRight({ scrollLeft: 0, clientWidth: 400, scrollWidth: 400 })
+    ).toBe(false)
+  })
+})
+
+type Box = { scrollLeft: number; clientWidth: number; scrollWidth: number }
+
+// jsdom does no layout, so every size reads as 0. Pin the values the hook
+// reads on the element itself.
+function setBox(el: HTMLElement, box: Box) {
+  for (const [key, value] of Object.entries(box)) {
+    Object.defineProperty(el, key, { configurable: true, value })
+  }
+}
+
+function Probe({ showInner = true }: { showInner?: boolean }) {
+  const [ref, moreRight] = useHorizontalOverflow('.scroller')
+  return (
+    <div ref={ref} data-testid="container">
+      {showInner && <div className="scroller" data-testid="inner" />}
+      <span data-testid="result">{String(moreRight)}</span>
+    </div>
+  )
+}
+
+const result = () => screen.getByTestId('result').textContent
+
+// Lets queued observer callbacks run, then fires the pending animation frame
+// where the hook does its measuring.
+async function flushFrame() {
+  await act(async () => {
+    await Promise.resolve()
+    jest.advanceTimersByTime(20)
+  })
+}
+
+const overflowing: Box = { scrollLeft: 0, clientWidth: 400, scrollWidth: 1000 }
+const fitting: Box = { scrollLeft: 0, clientWidth: 400, scrollWidth: 400 }
+
+describe('useHorizontalOverflow', () => {
+  const realResizeObserver = global.ResizeObserver
+  let resizeInstances: { observe: jest.Mock; disconnect: jest.Mock }[]
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    resizeInstances = []
+    // Record each observer so the tests can check what the hook watched and
+    // that it let go on unmount.
+    global.ResizeObserver = class {
+      observe = jest.fn()
+      unobserve = jest.fn()
+      disconnect = jest.fn()
+      constructor() {
+        resizeInstances.push(this)
+      }
+    } as unknown as typeof ResizeObserver
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+    global.ResizeObserver = realResizeObserver
+    jest.restoreAllMocks()
+  })
+
+  // Sizes have to be in place before the first frame fires, so render, pin
+  // the sizes, then flush.
+  async function renderWith(box: Box) {
+    const utils = render(<Probe />)
+    setBox(screen.getByTestId('inner'), box)
+    await flushFrame()
+    return utils
+  }
+
+  it('reports overflow on the first measure', async () => {
+    await renderWith(overflowing)
+    expect(result()).toBe('true')
+  })
+
+  it('reports no overflow when the content fits', async () => {
+    await renderWith(fitting)
+    expect(result()).toBe('false')
+  })
+
+  it('waits for an animation frame before measuring', () => {
+    render(<Probe />)
+    setBox(screen.getByTestId('inner'), overflowing)
+    expect(result()).toBe('false')
+  })
+
+  it('updates when the inner element scrolls to the end', async () => {
+    await renderWith(overflowing)
+    expect(result()).toBe('true')
+
+    const inner = screen.getByTestId('inner')
+    setBox(inner, { ...overflowing, scrollLeft: 600 })
+    // Scroll events do not bubble, so this only reaches the hook if it
+    // listens on the container in the capture phase.
+    fireEvent.scroll(inner)
+    await flushFrame()
+
+    expect(result()).toBe('false')
+  })
+
+  it('reports false when nothing matches the selector', async () => {
+    render(<Probe showInner={false} />)
+    await flushFrame()
+    expect(result()).toBe('false')
+  })
+
+  it('picks up an inner element that mounts later', async () => {
+    const { rerender } = render(<Probe showInner={false} />)
+    await flushFrame()
+    expect(result()).toBe('false')
+
+    // Nothing else triggers a measure here, so only the mutation observer
+    // can notice the new element.
+    rerender(<Probe showInner />)
+    setBox(screen.getByTestId('inner'), overflowing)
+    await flushFrame()
+
+    expect(result()).toBe('true')
+  })
+
+  it('watches the container for resizes', async () => {
+    await renderWith(fitting)
+    expect(resizeInstances).toHaveLength(1)
+    expect(resizeInstances[0].observe).toHaveBeenCalledWith(
+      screen.getByTestId('container')
+    )
+  })
+
+  it('removes its listener and observers on unmount', async () => {
+    const mutationDisconnect = jest.spyOn(
+      MutationObserver.prototype,
+      'disconnect'
+    )
+    const cancelFrame = jest.spyOn(window, 'cancelAnimationFrame')
+    const { unmount } = await renderWith(overflowing)
+    const container = screen.getByTestId('container')
+    const removeListener = jest.spyOn(container, 'removeEventListener')
+    cancelFrame.mockClear()
+
+    unmount()
+
+    expect(removeListener).toHaveBeenCalledWith(
+      'scroll',
+      expect.any(Function),
+      true
+    )
+    expect(resizeInstances[0].disconnect).toHaveBeenCalled()
+    expect(mutationDisconnect).toHaveBeenCalled()
+    expect(cancelFrame).toHaveBeenCalled()
+  })
+})

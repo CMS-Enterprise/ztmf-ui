@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -266,6 +266,86 @@ describe('FismaTable', () => {
       )
 
       expect(onChange).toHaveBeenCalledWith(false)
+    })
+  })
+
+  describe('right-edge scroll hint', () => {
+    // jsdom does no layout, so every width reads as 0. Give the grid's
+    // virtual scroller fixed widths and leave other elements alone.
+    const proto = HTMLElement.prototype
+    const realClientWidth = Object.getOwnPropertyDescriptor(
+      proto,
+      'clientWidth'
+    )
+    const realScrollWidth = Object.getOwnPropertyDescriptor(
+      proto,
+      'scrollWidth'
+    )
+
+    function sizeScroller(clientWidth: number, scrollWidth: number) {
+      const pick = (
+        real: PropertyDescriptor | undefined,
+        value: number
+      ): PropertyDescriptor => ({
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.classList.contains('MuiDataGrid-virtualScroller')) {
+            return value
+          }
+          return real?.get ? real.get.call(this) : 0
+        },
+      })
+      Object.defineProperty(
+        proto,
+        'clientWidth',
+        pick(realClientWidth, clientWidth)
+      )
+      Object.defineProperty(
+        proto,
+        'scrollWidth',
+        pick(realScrollWidth, scrollWidth)
+      )
+    }
+
+    afterEach(() => {
+      if (realClientWidth) {
+        Object.defineProperty(proto, 'clientWidth', realClientWidth)
+      }
+      if (realScrollWidth) {
+        Object.defineProperty(proto, 'scrollWidth', realScrollWidth)
+      }
+    })
+
+    const gridRoot = () => {
+      const root = document.querySelector('.MuiDataGrid-root')
+      if (!root) throw new Error('grid root not rendered')
+      return root
+    }
+
+    it('marks the grid when columns run past the right edge', async () => {
+      sizeScroller(400, 1200)
+      render(
+        <MemoryRouter>
+          <FismaTable scores={{}} />
+        </MemoryRouter>
+      )
+
+      await screen.findByText('Imperial Star Destroyer')
+      await waitFor(() => expect(gridRoot()).toHaveClass('has-more-right'))
+    })
+
+    it('leaves the grid unmarked when every column fits', async () => {
+      sizeScroller(1200, 1200)
+      render(
+        <MemoryRouter>
+          <FismaTable scores={{}} />
+        </MemoryRouter>
+      )
+
+      await screen.findByText('Imperial Star Destroyer')
+      // Give the hook's animation frame time to run before checking.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(gridRoot()).not.toHaveClass('has-more-right')
     })
   })
 })

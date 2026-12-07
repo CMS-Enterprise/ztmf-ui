@@ -6,6 +6,8 @@ import {
   GridRowParams,
 } from '@mui/x-data-grid'
 import useAccessibleGrid from '@/hooks/useAccessibleGrid'
+import useHorizontalOverflow from '@/hooks/useHorizontalOverflow'
+import { alpha } from '@mui/material/styles'
 import Tooltip from '@mui/material/Tooltip'
 import {
   Alert,
@@ -473,6 +475,9 @@ export default function FismaTable({
   const selectionEnabled =
     selectedRows !== undefined && onSelectionChange !== undefined
   const accessibleGrid = useAccessibleGrid()
+  const [gridBoxRef, moreRight] = useHorizontalOverflow(
+    '.MuiDataGrid-virtualScroller'
+  )
   const {
     fismaSystems,
     latestDataCallId,
@@ -1020,9 +1025,10 @@ export default function FismaTable({
       />
       {/* Fixed grid height (parity with main): the grid scrolls its rows
           internally while the page scrolls around the card. */}
-      <Box sx={{ height: 600, width: '100%' }}>
+      <Box ref={gridBoxRef} sx={{ height: 600, width: '100%' }}>
         <DataGrid
           {...accessibleGrid}
+          className={moreRight ? 'has-more-right' : undefined}
           rows={rows}
           columns={columns}
           getRowId={(row) => row.fismasystemid}
@@ -1071,6 +1077,20 @@ export default function FismaTable({
           sx={{
             height: '100%',
             border: 'none',
+            // On a narrow window the grid scrolls sideways. A soft shade on
+            // the right edge shows there are more columns until the user
+            // reaches the last one.
+            '&.has-more-right .MuiDataGrid-main::after': {
+              content: '""',
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: 32,
+              zIndex: 5,
+              pointerEvents: 'none',
+              background: `linear-gradient(to right, transparent, ${alpha(colors.neutral900, 0.12)})`,
+            },
             '& .MuiDataGrid-columnHeaders': {
               backgroundColor: colors.neutral50,
             },
