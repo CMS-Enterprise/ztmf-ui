@@ -8,7 +8,6 @@ import {
   PolarRadiusAxis,
   Radar,
   ResponsiveContainer,
-  Legend,
   Tooltip,
 } from 'recharts'
 import { colors } from '@/theme/tokens'
@@ -67,56 +66,117 @@ export default function TrendRadar({
   )
 
   return (
-    <Box
-      sx={{ width: '100%', height: 240, mt: 1 }}
-      role="img"
-      aria-label={
-        hasPrevious
-          ? 'Radar chart comparing current and previous pillar scores. The same scores appear as text in the pillar grid.'
-          : 'Radar chart of current pillar scores. The same scores appear as text in the pillar grid.'
-      }
-    >
-      <ResponsiveContainer width="100%" height="100%">
-        <RadarChart data={radarData} cx="50%" cy="50%" outerRadius="72%">
-          <PolarGrid stroke={colors.neutral200} />
-          <PolarAngleAxis
-            dataKey="pillar"
-            tick={{ fontSize: 11, fill: colors.neutral500 }}
-          />
-          <PolarRadiusAxis
-            angle={90}
-            domain={[0, MAX_SCORE]}
-            tick={{ fontSize: 10, fill: colors.neutral400 }}
-            tickCount={5}
-          />
-          <Radar
-            name={currentName}
-            dataKey="current"
-            stroke={colors.primary}
-            fill={colors.primary}
-            fillOpacity={0.22}
-            strokeWidth={2}
-          />
-          {hasPrevious && (
-            <Radar
-              name={previousName}
-              dataKey="previous"
-              stroke={colors.neutral400}
-              fill={colors.neutral400}
-              fillOpacity={0.14}
-              strokeWidth={2}
-              strokeDasharray="5 5"
+    <Box sx={{ mt: 1 }}>
+      <Box
+        sx={{ width: '100%', height: 210 }}
+        role="img"
+        aria-label={
+          hasPrevious
+            ? 'Radar chart comparing current and previous pillar scores. The same scores appear as text in the pillar grid.'
+            : 'Radar chart of current pillar scores. The same scores appear as text in the pillar grid.'
+        }
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <RadarChart data={radarData} cx="50%" cy="50%" outerRadius="72%">
+            <PolarGrid stroke={colors.neutral200} />
+            <PolarAngleAxis
+              dataKey="pillar"
+              tick={{ fontSize: 11, fill: colors.neutral500 }}
             />
-          )}
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Tooltip
-            formatter={(value: number, name: string) => [
-              value.toFixed(2),
-              name,
-            ]}
-          />
-        </RadarChart>
-      </ResponsiveContainer>
+            <PolarRadiusAxis
+              angle={90}
+              domain={[0, MAX_SCORE]}
+              tick={{ fontSize: 10, fill: colors.neutral400 }}
+              tickCount={5}
+            />
+            <Radar
+              name={currentName}
+              dataKey="current"
+              stroke={colors.primary}
+              fill={colors.primary}
+              fillOpacity={0.22}
+              strokeWidth={2}
+            />
+            {hasPrevious && (
+              <Radar
+                name={previousName}
+                dataKey="previous"
+                stroke={colors.neutral400}
+                fill={colors.neutral400}
+                fillOpacity={0.14}
+                strokeWidth={2}
+                strokeDasharray="5 5"
+              />
+            )}
+            <Tooltip
+              formatter={(value: number, name: string) => [
+                value.toFixed(2),
+                name,
+              ]}
+            />
+          </RadarChart>
+        </ResponsiveContainer>
+      </Box>
+      {/* The legend sits under the chart, not inside it: recharts does not
+        move the radar up when long data call names wrap the legend onto a
+        second line, so the legend landed on the axis labels. Divs with list
+        roles, because the CMS stylesheet restyles every ul. */}
+      <Box
+        role="list"
+        sx={{
+          mt: 1,
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          columnGap: 2,
+          rowGap: 0.5,
+          fontSize: 12,
+        }}
+      >
+        <LegendItem color={colors.primary} label={currentName} />
+        {hasPrevious && (
+          <LegendItem color={colors.neutral400} label={previousName} dashed />
+        )}
+      </Box>
+    </Box>
+  )
+}
+
+/**
+ * One legend entry: a swatch in the series color, solid or dashed like the
+ * series outline, and its name.
+ * @param {object} props - Component props.
+ * @param {string} props.color - The series stroke color.
+ * @param {string} props.label - The series name.
+ * @param {boolean} [props.dashed] - True for the dashed Previous series.
+ * @returns {JSX.Element} The legend list item.
+ */
+function LegendItem({
+  color,
+  label,
+  dashed = false,
+}: {
+  color: string
+  label: string
+  dashed?: boolean
+}) {
+  return (
+    <Box
+      role="listitem"
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, color }}
+    >
+      <Box
+        aria-hidden
+        sx={{
+          width: 14,
+          height: 10,
+          flexShrink: 0,
+          border: `2px ${dashed ? 'dashed' : 'solid'} ${color}`,
+          backgroundColor: dashed ? 'transparent' : color,
+          opacity: dashed ? 1 : 0.85,
+        }}
+      />
+      {label}
     </Box>
   )
 }
