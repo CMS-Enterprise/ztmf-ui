@@ -22,6 +22,7 @@ import { breakdownCellSx } from './components/breakdownCellSx'
 import { useQuestionBreakdown } from './useQuestionBreakdown'
 import {
   exportSystemControls,
+  hasDecoderRing,
   useSystemControls,
 } from '@/utils/functionControls'
 import { isAuthHandled, notify } from '@/utils/notify'
@@ -83,8 +84,8 @@ export default function QuestionBreakdown({
   )
   const functionIds = useMemo(() => rows.map((r) => r.functionid), [rows])
   const { data: controls } = useSystemControls(fismasystemid, functionIds)
-  // No column at all where decoder ring is off, or before the first answer.
-  const showControls = controls !== undefined && controls.status !== 'disabled'
+  // No column at all unless the API can read Decoder Ring (or serves its last copy).
+  const showControls = hasDecoderRing(controls)
   const [openFunction, setOpenFunction] = useState<number>()
   const [pillarFilter, setPillarFilter] = useState<string | null>(null)
   const [tierFilter, setTierFilter] = useState<ScoreTier | null>(null)
@@ -310,10 +311,13 @@ function ExportControlsButton({
       await exportSystemControls(fismasystemid, datacallid, functionid)
     } catch (error) {
       if (!isAuthHandled(error)) {
+        const status = isAxiosError(error) ? error.response?.status : undefined
         notify(
-          isAxiosError(error) && error.response?.status === 503
+          status === 503
             ? "Decoder Ring isn't responding, so the controls can't be exported. Try again shortly."
-            : ERROR_MESSAGES.tryAgain,
+            : status === 429
+              ? "You've exported a lot in a short time. Try again in a minute."
+              : ERROR_MESSAGES.tryAgain,
           'warning',
           { autoHideDuration: 4000 }
         )
@@ -358,11 +362,6 @@ function ControlsLegend({
     <Box sx={{ mt: 0.5 }}>
       {controls.catalogLabel && (
         <DecoderRingSource catalogLabel={controls.catalogLabel} />
-      )}
-      {controls.status === 'unavailable' && (
-        <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
-          {"Decoder Ring isn't responding, so controls can't be shown."}
-        </Typography>
       )}
       {controls.status === 'stale' && (
         <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>

@@ -33,17 +33,8 @@ export function neededControls(
 export const DECODER_RING_ABOUT =
   "Decoder Ring is CMS's lookup tool that maps security controls (CMS ARS and NIST SP 800-53) to the CISA Zero Trust Maturity Model. These are the controls it maps to this question's Zero Trust function."
 
-/**
- * Why there are no controls to list, or null when there are: decoder ring
- * unreachable, or nothing mapped.
- */
-export function controlsStatusNote(
-  data: QuestionControls | undefined
-): string | null {
-  // A failed refetch keeps the last answer, so this is a failure only with no
-  // data at all; decoder ring trouble itself arrives as a status, not an error.
-  if (!data || data.status === 'unavailable')
-    return "Decoder Ring isn't responding, so controls can't be shown."
+/** Why there are no controls to list, or null when there are. */
+export function controlsStatusNote(data: QuestionControls): string | null {
   if (data.controls.length === 0)
     return data.notInCatalog
       ? `${data.catalogLabel ?? 'This catalog'} doesn't map this question's Zero Trust function.`

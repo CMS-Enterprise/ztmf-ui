@@ -14,6 +14,11 @@ const withLists = (c: QuestionControl): QuestionControl => ({
 
 const NO_SYSTEM_CONTROLS: SystemControls = { status: 'disabled', functions: {} }
 
+/** Decoder Ring sections show only while the API can read Decoder Ring, or serves its last copy. */
+export const hasDecoderRing = (
+  c: SystemControls | undefined
+): c is SystemControls => c?.status === 'ok' || c?.status === 'stale'
+
 /**
  * Fetches several of a system's functions' controls in one request, read from
  * the system's catalog once. A body without a functions map reads as
@@ -55,8 +60,8 @@ export async function fetchSystemControls(
 /**
  * Reads several of a system's functions' controls at once, for the
  * questionnaire's controls card and the Pillar Scores breakdown. Refetched on
- * every open and on refocus, so a change in decoder ring shows on refresh; the
- * API revalidates with decoder ring, which costs a 304 while nothing has changed.
+ * every open and on refocus, so a change in decoder ring shows on a refresh
+ * within seconds; the API revalidates with decoder ring at most every 15 seconds.
  * @param systemId - The system; its OpDiv picks the catalog.
  * @param functionIds - The functions to read; nothing is read while empty.
  */

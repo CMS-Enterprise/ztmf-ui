@@ -10,9 +10,6 @@ export type AppFeatureFlags = {
   // Gates the ZTMF Insights "How to fix" remediation text on the questionnaire.
   // Off everywhere while we decide whether to offer fixes.
   INSIGHTS_SUGGEST_FIX_ENABLED: boolean
-  // Shows "View in Decoder Ring" links on a question's controls (ztmf-misc#446).
-  // Off until the environment's users are confirmed able to reach decoder ring.
-  DECODER_RING_LINKS_ENABLED: boolean
 }
 
 // Environment-derived settings. IS_NONPROD gates the development banner; the

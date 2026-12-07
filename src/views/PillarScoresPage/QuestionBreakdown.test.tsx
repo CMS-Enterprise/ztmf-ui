@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axiosInstance from '@/axiosConfig'
 import { renderWithQueryClient } from '@/test-utils/renderWithQueryClient'
@@ -9,10 +9,6 @@ import QuestionBreakdown from './QuestionBreakdown'
 jest.mock('@/axiosConfig', () => ({
   __esModule: true,
   default: { get: jest.fn() },
-}))
-jest.mock('@/utils/config', () => ({
-  __esModule: true,
-  default: { DECODER_RING_LINKS_ENABLED: true },
 }))
 jest.mock('@/utils/notify', () => ({
   __esModule: true,
@@ -112,20 +108,31 @@ describe('QuestionBreakdown related controls', () => {
     ).toBeInTheDocument()
   })
 
-  it('adds no column where decoder ring is off', async () => {
-    get.mockResolvedValue({
-      data: { data: { status: 'disabled', functions: {} } },
-    })
-    renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={null}
-      />
-    )
-    expect(await screen.findByText('AccessManagement')).toBeInTheDocument()
-    expect(screen.queryByText('Related controls')).not.toBeInTheDocument()
-  })
+  it.each(['disabled', 'unavailable'])(
+    'adds no column where decoder ring is %s',
+    async (status) => {
+      // Controls that would fill the column, were the status one that shows it.
+      get.mockResolvedValue({
+        data: {
+          data: {
+            status,
+            functions: { '517': { controls: [control('AC-02', ['INITIAL'])] } },
+          },
+        },
+      })
+      renderWithQueryClient(
+        <QuestionBreakdown
+          fismasystemid={3}
+          datacallid={9}
+          systemProfile={null}
+        />
+      )
+      expect(await screen.findByText('AccessManagement')).toBeInTheDocument()
+      await waitFor(() => expect(get).toHaveBeenCalled())
+      await new Promise((r) => setTimeout(r, 0))
+      expect(screen.queryByText('Related controls')).not.toBeInTheDocument()
+    }
+  )
 
   const controlsAre = (status: string) => ({
     data: {
@@ -197,13 +204,16 @@ describe('QuestionBreakdown related controls', () => {
     expect(saveDownload).toHaveBeenCalled()
   })
 
-  it("says so when Decoder Ring can't build the export", async () => {
+  it.each([
+    [503, /^Decoder Ring isn't responding/],
+    [429, /^You've exported a lot in a short time/],
+  ])('explains an export answered %i', async (code, message) => {
     get.mockImplementation((url: string) =>
       url.includes('/export')
         ? Promise.reject(
-            Object.assign(new Error('503'), {
+            Object.assign(new Error(String(code)), {
               isAxiosError: true,
-              response: { status: 503 },
+              response: { status: code },
             })
           )
         : Promise.resolve(controlsAre('ok'))
@@ -218,7 +228,7 @@ describe('QuestionBreakdown related controls', () => {
 
     await userEvent.click(await exportButton())
     expect(notify).toHaveBeenCalledWith(
-      expect.stringMatching(/^Decoder Ring isn't responding/),
+      expect.stringMatching(message),
       'warning',
       expect.anything()
     )

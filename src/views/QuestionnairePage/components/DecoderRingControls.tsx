@@ -12,8 +12,7 @@ import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { colors, fonts } from '@/theme/tokens'
 import Card from '@/components/ui/Card'
-import CONFIG from '@/utils/config'
-import { useSystemControls } from '@/utils/functionControls'
+import { hasDecoderRing, useSystemControls } from '@/utils/functionControls'
 import type { QuestionControl, QuestionControls } from '@/types'
 import { requirementFor, type SystemControlProfile } from '../fipsBaseline'
 import {
@@ -55,18 +54,15 @@ export default function DecoderRingControls({
   fismaSystemId?: number
   systemProfile?: SystemControlProfile | null
 }) {
-  const { data: system, isPending } = useSystemControls(
-    fismaSystemId,
-    functionIds
-  )
+  const { data: system } = useSystemControls(fismaSystemId, functionIds)
   // Per question: moving to the next one hides the not-required controls again.
   const [showAllFor, setShowAllFor] = useState<number>()
 
-  if (functionId === undefined || isPending || system?.status === 'disabled')
-    return null
+  // Nothing at all unless the API can read Decoder Ring (or serves its last copy).
+  if (functionId === undefined || !hasDecoderRing(system)) return null
 
-  const fc = system?.functions[String(functionId)]
-  const data: QuestionControls | undefined = system && {
+  const fc = system.functions[String(functionId)]
+  const data: QuestionControls = {
     status: system.status,
     catalogKey: system.catalogKey,
     catalogLabel: system.catalogLabel,
@@ -79,8 +75,8 @@ export default function DecoderRingControls({
   const listed =
     status === null
       ? showAll
-        ? data!.controls
-        : neededControls(data!.controls, systemProfile)
+        ? data.controls
+        : neededControls(data.controls, systemProfile)
       : []
   return (
     <Card
@@ -106,17 +102,14 @@ export default function DecoderRingControls({
             Related controls
           </Typography>
           {/* Stale means Decoder Ring isn't answering, so its export wouldn't either. */}
-          {CONFIG.DECODER_RING_LINKS_ENABLED &&
-            data?.status === 'ok' &&
-            data.publicUrl &&
-            listed.length > 0 && (
-              <ExportMenu
-                exportUrls={exportUrls(data.publicUrl, listed)}
-                count={listed.length}
-              />
-            )}
+          {data.status === 'ok' && data.publicUrl && listed.length > 0 && (
+            <ExportMenu
+              exportUrls={exportUrls(data.publicUrl, listed)}
+              count={listed.length}
+            />
+          )}
         </Box>
-        {data?.catalogLabel && (
+        {data.catalogLabel && (
           <DecoderRingSource catalogLabel={data.catalogLabel} />
         )}
         <SystemLine systemProfile={systemProfile} />
@@ -125,7 +118,7 @@ export default function DecoderRingControls({
         <Note>{status}</Note>
       ) : (
         <>
-          {data!.status === 'stale' && (
+          {data.status === 'stale' && (
             <Note>
               {"Decoder Ring isn't responding; showing the last copy."}
             </Note>
@@ -134,7 +127,7 @@ export default function DecoderRingControls({
           <ControlChips
             key={functionId}
             idPrefix="related-controls"
-            controls={data!.controls}
+            controls={data.controls}
             systemProfile={systemProfile}
             showAll={showAll}
             onShowAllChange={(all) =>
@@ -506,7 +499,7 @@ function ControlDetail({
         >
           {c.controlNumber}
         </Typography>
-        {CONFIG.DECODER_RING_LINKS_ENABLED && c.href && (
+        {c.href && (
           <Link
             href={c.href}
             target="_blank"

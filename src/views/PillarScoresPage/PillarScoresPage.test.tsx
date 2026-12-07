@@ -7,10 +7,6 @@ import type { userData } from '@/types'
 
 // The breakdown's Decoder Ring controls read the flag config, which uses
 // import.meta (vite) and so cannot load under jest.
-jest.mock('@/utils/config', () => ({
-  __esModule: true,
-  default: { DECODER_RING_LINKS_ENABLED: true },
-}))
 jest.mock('@/axiosConfig', () => ({
   __esModule: true,
   default: { get: jest.fn() },

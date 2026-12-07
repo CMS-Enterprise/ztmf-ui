@@ -12,9 +12,6 @@ const CONFIG = {
   // to offer fixes; VITE_INSIGHTS_SUGGEST_FIX_ENABLED in ui.yml turns it on.
   INSIGHTS_SUGGEST_FIX_ENABLED:
     String(import.meta.env.VITE_INSIGHTS_SUGGEST_FIX_ENABLED) === 'true',
-  // Decoder ring links on a question's controls; on in local dev only for now.
-  DECODER_RING_LINKS_ENABLED:
-    String(import.meta.env.VITE_DECODER_RING_LINKS_ENABLED) === 'true',
 
   //* Environment
   // Vite's build mode is 'production' only for `yarn build:prod`; local dev

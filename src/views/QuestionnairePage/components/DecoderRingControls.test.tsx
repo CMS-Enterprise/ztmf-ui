@@ -1,7 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axiosInstance from '@/axiosConfig'
-import CONFIG from '@/utils/config'
 import { renderWithQueryClient } from '@/test-utils/renderWithQueryClient'
 import type { QuestionControls } from '@/types'
 import DecoderRingControls from './DecoderRingControls'
@@ -9,10 +8,6 @@ import DecoderRingControls from './DecoderRingControls'
 jest.mock('@/axiosConfig', () => ({
   __esModule: true,
   default: { get: jest.fn() },
-}))
-jest.mock('@/utils/config', () => ({
-  __esModule: true,
-  default: { DECODER_RING_LINKS_ENABLED: true },
 }))
 
 const get = axiosInstance.get as jest.Mock
@@ -44,7 +39,6 @@ const openExport = async () =>
 describe('DecoderRingControls', () => {
   beforeEach(() => {
     get.mockReset()
-    CONFIG.DECODER_RING_LINKS_ENABLED = true
   })
 
   it('is a region in the rail, naming its catalog', async () => {
@@ -116,9 +110,8 @@ describe('DecoderRingControls', () => {
     expect(screen.queryByText('Control 2')).not.toBeInTheDocument()
   })
 
-  it('hides the link when the flag is off', async () => {
-    CONFIG.DECODER_RING_LINKS_ENABLED = false
-    respond({ status: 'ok', controls: [control(2)] })
+  it('shows no link when the API sends none (users outside CMS)', async () => {
+    respond({ status: 'ok', controls: [{ ...control(2), href: undefined }] })
     renderWithQueryClient(
       <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
@@ -244,18 +237,35 @@ describe('DecoderRingControls', () => {
     )
   })
 
-  it.each([
-    ['stale', "Decoder Ring isn't responding; showing the last copy."],
-    [
-      'unavailable',
-      "Decoder Ring isn't responding, so controls can't be shown.",
-    ],
-  ] as const)('explains a %s response', async (status, message) => {
-    respond({ status, controls: status === 'stale' ? [control(2)] : [] })
+  it('explains a stale response', async () => {
+    respond({ status: 'stale', controls: [control(2)] })
     renderWithQueryClient(
       <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
-    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        "Decoder Ring isn't responding; showing the last copy."
+      )
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'Decoder Ring is unreachable',
+      () => respond({ status: 'unavailable', controls: [] }),
+    ],
+    [
+      'the request fails',
+      () => get.mockRejectedValue(new Error('Network Error')),
+    ],
+  ])('shows nothing when %s', async (_, arrange) => {
+    arrange()
+    const { container } = renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('keeps the loaded controls when a refetch fails', async () => {
@@ -518,23 +528,8 @@ describe('DecoderRingControls', () => {
     )
   })
 
-  it('offers no export without the flag or a Decoder Ring to send to', async () => {
+  it('offers no export without a Decoder Ring to send to', async () => {
     respond({ status: 'ok', controls: [control(1)] })
-    const { unmount } = renderWithQueryClient(
-      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
-    )
-    expect(await chip('AC-01 Control 1')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Export controls' })
-    ).not.toBeInTheDocument()
-    unmount()
-
-    CONFIG.DECODER_RING_LINKS_ENABLED = false
-    respond({
-      status: 'ok',
-      publicUrl: 'http://dr.test',
-      controls: [control(1)],
-    })
     renderWithQueryClient(
       <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
