@@ -19,7 +19,9 @@ import {
   TextField,
   Typography,
   Autocomplete,
+  useMediaQuery,
 } from '@mui/material'
+import { useTheme } from '@mui/material/styles'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import SearchIcon from '@mui/icons-material/Search'
 import { useNavigate, Link } from 'react-router-dom'
@@ -42,6 +44,7 @@ import {
 } from './dashboardFilters'
 import { scoreSortValue } from './scoreHelpers'
 import { isSystemSelectable } from './rowSelection'
+import { fismaColumnVisibility } from './columnVisibility'
 import { resolveQuestionnaireCall } from './rowCall'
 import ScoreDisplay from '@/components/ui/ScoreDisplay'
 import { CodeBadge } from '@/components/ui/StatusChip'
@@ -473,6 +476,12 @@ export default function FismaTable({
   const selectionEnabled =
     selectedRows !== undefined && onSelectionChange !== undefined
   const accessibleGrid = useAccessibleGrid()
+  const theme = useTheme()
+  const narrow = useMediaQuery(theme.breakpoints.down('lg'))
+  const columnVisibilityModel = useMemo(
+    () => fismaColumnVisibility(narrow),
+    [narrow]
+  )
   const {
     fismaSystems,
     latestDataCallId,
@@ -1058,6 +1067,10 @@ export default function FismaTable({
               : undefined
           }
           disableColumnSelector
+          // Narrow windows drop the reference columns so the score stays in
+          // view. The column selector is off, so nothing here overrides a
+          // user's choice.
+          columnVisibilityModel={columnVisibilityModel}
           // Each table already has its own search + filters in the toolbar.
           // The DataGrid's per-column 3-dot menu adds nothing here and its
           // built-in filter popup conflicts with the CMS DSG global styles
