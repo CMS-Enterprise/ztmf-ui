@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import { Box, Button, CircularProgress } from '@mui/material'
 import PageHeader from '@/components/ui/PageHeader'
@@ -7,17 +7,16 @@ import BreadCrumbs from '@/components/BreadCrumbs/BreadCrumbs'
 import SystemLookupFailure from '@/components/SystemLookupFailure/SystemLookupFailure'
 import ScoreDiffModal from '@/components/ScoreDiffModal/ScoreDiffModal'
 import PillarScoresContent from './PillarScoresContent'
-import axiosInstance from '@/axiosConfig'
 import { useContextProp } from '../Title/Context'
 import { useResolvedSystem } from '@/hooks/useResolvedSystem'
-import { isAuthHandled } from '@/utils/notify'
+import { useSystemAggregates } from '@/utils/scores'
+import { EMPTY_LIST } from '@/utils/emptyList'
 import { sortDatacallsByDeadline } from '@/utils/sortDatacallsByDeadline'
 import {
   encodeDatacallSlug,
   questionnairePath,
 } from '@/views/QuestionnairePage/deepLink'
 import { hasSystemAccess } from '@/utils/userRoles'
-import type { ScoreAggregate } from '@/types'
 
 /**
  * Dedicated pillar-scores page at /systems/:fismasystemid/pillar-scores.
@@ -43,37 +42,16 @@ export default function PillarScoresPage() {
   const resolution = useResolvedSystem(systemId)
   const system = resolution.system
 
-  const [scores, setScores] = useState<ScoreAggregate[]>([])
-  const [loading, setLoading] = useState<boolean>(true)
   const [compareOpen, setCompareOpen] = useState<boolean>(false)
 
   // Gated on the resolution, not just the id: a system outside the caller's
   // scope answers 403 here too, and the snackbar that raises would contradict
   // the not-found page underneath it.
-  const resolved = resolution.status === 'found'
-  useEffect(() => {
-    if (!systemId || !resolved) return
-    const controller = new AbortController()
-    async function fetchScores() {
-      try {
-        const res = await axiosInstance.get(
-          `/scores/aggregate?fismasystemid=${systemId}&include_pillars=true`,
-          { signal: controller.signal }
-        )
-        setScores(res.data.data ?? [])
-      } catch (error) {
-        if (controller.signal.aborted) return
-        if (isAuthHandled(error)) return
-        console.error('Error fetching pillar scores:', error)
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
-      }
-    }
-    fetchScores()
-    return () => {
-      controller.abort()
-    }
-  }, [systemId, resolved])
+  const scoresQuery = useSystemAggregates(systemId, {
+    enabled: resolution.status === 'found',
+  })
+  const scores = scoresQuery.data ?? EMPTY_LIST
+  const loading = scoresQuery.isPending
 
   const systemName = system?.fismaname ?? ''
   const systemAcronym = system?.fismaacronym ?? ''
