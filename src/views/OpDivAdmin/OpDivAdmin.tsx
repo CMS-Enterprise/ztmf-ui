@@ -83,7 +83,11 @@ function OpDivsToolbar({
       sx={{
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'flex-end',
+        // Wraps onto more lines when the window is too narrow for one,
+        // instead of squeezing the search box and filters. Wrapped lines
+        // start on the left, so they don't leave a ragged gap there.
+        flexWrap: 'wrap',
+        justifyContent: { xs: 'flex-start', md: 'flex-end' },
         gap: 1.5,
         px: 2.25,
         py: 1.5,
