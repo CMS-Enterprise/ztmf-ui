@@ -29,14 +29,23 @@ export function hasMoreToRight({
  * The container is passed as a callback ref because the scrolling element
  * may mount later than the container, as a DataGrid's does. Scroll events
  * are caught on the container in the capture phase, since they do not
- * bubble up from the inner element.
+ * bubble up from the inner element. The container also gets the inner
+ * element's scroll distance as the `--scroll-left` CSS variable.
  * @param {string} selector - CSS selector for the scrolling element inside
  *   the container, e.g. '.MuiDataGrid-virtualScroller'.
+ * @param {Function} [isHidden] - Decides whether content is hidden, given
+ *   the scrolling element and the container. Defaults to
+ *   {@link hasMoreToRight}. Pass a function defined outside the component,
+ *   so it keeps the same identity between renders.
  * @returns {[(node: HTMLElement | null) => void, boolean]} A ref callback for
  *   the container, and whether content is hidden past the right edge.
  */
 export default function useHorizontalOverflow(
-  selector: string
+  selector: string,
+  isHidden: (
+    box: HTMLElement,
+    container: HTMLElement
+  ) => boolean = hasMoreToRight
 ): [(node: HTMLElement | null) => void, boolean] {
   const [container, setContainer] = useState<HTMLElement | null>(null)
   const [moreRight, setMoreRight] = useState(false)
@@ -49,7 +58,7 @@ export default function useHorizontalOverflow(
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         const box = container.querySelector<HTMLElement>(selector)
-        setMoreRight(box ? hasMoreToRight(box) : false)
+        setMoreRight(box ? isHidden(box, container) : false)
       })
     }
     // Exposed as a CSS variable on the container, set right away rather
@@ -76,7 +85,7 @@ export default function useHorizontalOverflow(
       resize.disconnect()
       mutation.disconnect()
     }
-  }, [container, selector])
+  }, [container, selector, isHidden])
 
   return [ref, moreRight]
 }

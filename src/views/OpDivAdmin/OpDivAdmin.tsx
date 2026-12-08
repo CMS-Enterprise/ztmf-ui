@@ -21,6 +21,9 @@ import Modal from '@/components/ui/Modal'
 import CompactSwitchLabel from '@/components/ui/CompactSwitchLabel'
 import { DataGrid, GridActionsCellItem, GridColDef } from '@mui/x-data-grid'
 import useAccessibleGrid from '@/hooks/useAccessibleGrid'
+import useStickyActionsColumn, {
+  stickyActionsSx,
+} from '@/hooks/useStickyActionsColumn'
 import BreadCrumbs from '@/components/BreadCrumbs/BreadCrumbs'
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import PageHeader from '@/components/ui/PageHeader'
@@ -519,6 +522,7 @@ export default function OpDivAdmin() {
     }
     return cols
   }, [systemCountByOpDiv, canManage, canToggleDelegate])
+  const stickyActions = useStickyActionsColumn(columns.length)
 
   if (!canAccess) return null
 
@@ -571,9 +575,12 @@ export default function OpDivAdmin() {
         />
         {/* Fixed grid height (parity with main): rows scroll inside the
             grid while the page scrolls around the card. */}
-        <Box sx={{ height: 600, width: '100%' }}>
+        <Box ref={stickyActions.ref} sx={{ height: 600, width: '100%' }}>
           <DataGrid
             {...accessibleGrid}
+            // The actions column stays pinned to the right edge while the
+            // grid scrolls sideways on a narrow window.
+            {...stickyActions.gridProps}
             aria-label="Operating Divisions"
             rows={filteredRows}
             columns={columns}
@@ -599,6 +606,7 @@ export default function OpDivAdmin() {
               height: '100%',
               border: 'none',
               backgroundColor: colors.white,
+              ...stickyActionsSx,
               '& .MuiDataGrid-columnHeaders': {
                 backgroundColor: colors.neutral50,
               },

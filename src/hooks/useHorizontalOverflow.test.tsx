@@ -63,6 +63,21 @@ function ProbeWithOther() {
   )
 }
 
+// Same as Probe, but measures with a custom check instead of the default.
+function ProbeWithCheck({
+  isHidden,
+}: {
+  isHidden: (box: HTMLElement, container: HTMLElement) => boolean
+}) {
+  const [ref, moreRight] = useHorizontalOverflow('.scroller', isHidden)
+  return (
+    <div ref={ref} data-testid="container">
+      <div className="scroller" data-testid="inner" />
+      <span data-testid="result">{String(moreRight)}</span>
+    </div>
+  )
+}
+
 const result = () => screen.getByTestId('result').textContent
 
 // Lets queued observer callbacks run, then fires the pending animation frame
@@ -175,6 +190,21 @@ describe('useHorizontalOverflow', () => {
     setBox(inner, { ...overflowing, scrollLeft: 200 })
     fireEvent.scroll(other)
     expect(container.style.getPropertyValue('--scroll-left')).toBe('120px')
+  })
+
+  it('uses a custom check, passing it the inner element and the container', async () => {
+    const isHidden = jest.fn(() => true)
+    render(<ProbeWithCheck isHidden={isHidden} />)
+    // The sizes say everything fits, so only the custom check can make the
+    // result true.
+    setBox(screen.getByTestId('inner'), fitting)
+    await flushFrame()
+
+    expect(result()).toBe('true')
+    expect(isHidden).toHaveBeenCalledWith(
+      screen.getByTestId('inner'),
+      screen.getByTestId('container')
+    )
   })
 
   it('reports false when nothing matches the selector', async () => {

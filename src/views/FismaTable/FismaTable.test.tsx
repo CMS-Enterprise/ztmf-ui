@@ -270,50 +270,38 @@ describe('FismaTable', () => {
   })
 
   describe('right-edge scroll hint', () => {
-    // jsdom does no layout, so every width reads as 0. Give the grid's
-    // virtual scroller fixed widths and leave other elements alone.
-    const proto = HTMLElement.prototype
-    const realClientWidth = Object.getOwnPropertyDescriptor(
-      proto,
-      'clientWidth'
-    )
-    const realScrollWidth = Object.getOwnPropertyDescriptor(
-      proto,
-      'scrollWidth'
-    )
+    // jsdom does no layout, so every rect reads as 0. The hint is decided by
+    // whether any header cell reaches under the pinned actions header, so
+    // fake the header rects: the actions header starts at x = 800 and every
+    // other header ends at `otherRight`. Other elements keep the real rect.
+    const realRect = Element.prototype.getBoundingClientRect
 
-    function sizeScroller(clientWidth: number, scrollWidth: number) {
-      const pick = (
-        real: PropertyDescriptor | undefined,
-        value: number
-      ): PropertyDescriptor => ({
-        configurable: true,
-        get(this: HTMLElement) {
-          if (this.classList.contains('MuiDataGrid-virtualScroller')) {
-            return value
+    function placeHeaders(otherRight: number) {
+      jest
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          if (this.classList.contains('MuiDataGrid-columnHeader')) {
+            const isActions = this.getAttribute('data-field') === 'actions'
+            const left = isActions ? 800 : 0
+            const right = isActions ? 900 : otherRight
+            return {
+              left,
+              right,
+              x: left,
+              y: 0,
+              top: 0,
+              bottom: 40,
+              width: right - left,
+              height: 40,
+              toJSON: () => ({}),
+            } as DOMRect
           }
-          return real?.get ? real.get.call(this) : 0
-        },
-      })
-      Object.defineProperty(
-        proto,
-        'clientWidth',
-        pick(realClientWidth, clientWidth)
-      )
-      Object.defineProperty(
-        proto,
-        'scrollWidth',
-        pick(realScrollWidth, scrollWidth)
-      )
+          return realRect.call(this)
+        })
     }
 
     afterEach(() => {
-      if (realClientWidth) {
-        Object.defineProperty(proto, 'clientWidth', realClientWidth)
-      }
-      if (realScrollWidth) {
-        Object.defineProperty(proto, 'scrollWidth', realScrollWidth)
-      }
+      jest.restoreAllMocks()
     })
 
     const gridRoot = () => {
@@ -322,8 +310,8 @@ describe('FismaTable', () => {
       return root
     }
 
-    it('marks the grid when columns run past the right edge', async () => {
-      sizeScroller(400, 1200)
+    it('marks the grid when a column sits under the actions column', async () => {
+      placeHeaders(1000)
       render(
         <MemoryRouter>
           <FismaTable scores={{}} />
@@ -334,8 +322,9 @@ describe('FismaTable', () => {
       await waitFor(() => expect(gridRoot()).toHaveClass('has-more-right'))
     })
 
-    it('leaves the grid unmarked when every column fits', async () => {
-      sizeScroller(1200, 1200)
+    it('leaves the grid unmarked when every column ends before the actions column', async () => {
+      // Touching the actions column is not overlapping it.
+      placeHeaders(800)
       render(
         <MemoryRouter>
           <FismaTable scores={{}} />
