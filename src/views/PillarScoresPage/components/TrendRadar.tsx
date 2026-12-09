@@ -144,7 +144,7 @@ export default function TrendRadar({
 
 /**
  * One legend entry: a swatch in the series color, solid or dashed like the
- * series outline, and its name.
+ * series outline, and its name in body text.
  * @param {object} props - Component props.
  * @param {string} props.color - The series stroke color.
  * @param {string} props.label - The series name.
@@ -163,7 +163,14 @@ function LegendItem({
   return (
     <Box
       role="listitem"
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, color }}
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 0.75,
+        // Only the swatch takes the series color: the Previous gray is too
+        // light for text to stay readable.
+        color: colors.neutral700,
+      }}
     >
       <Box
         aria-hidden
