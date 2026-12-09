@@ -47,9 +47,10 @@ export async function fetchOpDivs(
  * Returns the load state too: the questionnaire's insights gate has to tell
  * "not fetched yet" from "fetched, and there are none".
  *
- * Read the Outlet context rather than calling this. Title holds the
- * inactive-inclusive superset for the app; a second call with a different
- * `includeInactive` is a second entry and a second request for the same list.
+ * Title holds the inactive-inclusive superset for the app. Read it from the
+ * Outlet context or call this with `includeInactive` true, which shares that
+ * cache entry; a call with false is a second entry and a second request for
+ * the same list.
  *
  * @param includeInactive - Pass true to include deactivated rows.
  * @param options - See QueryHookOptions.

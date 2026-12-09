@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/api/keys'
 import { useDatacallAggregates, useDatacallProgress } from '@/utils/scores'
 import { useContextProp } from '../Title/Context'
+import { useOpDivs } from '@/utils/opdivs'
 import { Box, Button, CircularProgress, Typography } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
 import AddIcon from '@mui/icons-material/Add'
@@ -13,13 +14,11 @@ import PageHeader from '@/components/ui/PageHeader'
 import DatacallContextCard from '@/components/DatacallContextCard/DatacallContextCard'
 import EditSystemModal from '../EditSystemModal/EditSystemModal'
 import { EMPTY_SYSTEM } from '../EditSystemModal/emptySystem'
-import { exportSystemAnswers } from '@/utils/exportSystems'
+import { useExportSystemAnswers } from '@/hooks/useExportSystemAnswers'
 import { isAdmin as checkIsAdmin } from '@/utils/userRoles'
 import MySystemsBand from '../MySystems/MySystemsBand'
 import { jumpToPanel } from '@/components/ScoreSummary/jumpToPanel'
 import { isOpenCallInView } from '../FismaTable/dashboardFilters'
-import { isAuthHandled, notify } from '@/utils/notify'
-import { ERROR_MESSAGES } from '@/constants'
 import { colors, radius } from '@/theme/tokens'
 import _ from 'lodash'
 import type { FismaSystemType } from '@/types'
@@ -36,7 +35,8 @@ const SYSTEMS_TABLE_ID = 'dashboard-systems-table'
  */
 export default function HomePageContainer() {
   const queryClient = useQueryClient()
-  const [exporting, setExporting] = useState<boolean>(false)
+  const { mutate: exportAnswers, isPending: exporting } =
+    useExportSystemAnswers()
   // Lifted so the Export CSV action can scope itself to the user's selection.
   // Empty array (default) -> export every system in the active datacall, which
   // matches the prior "select nothing, export all" behavior.
@@ -53,8 +53,10 @@ export default function HomePageContainer() {
     fismaSystems,
     userInfo,
     datacenterEnvironments,
-    opdivs,
   } = useContextProp()
+  // The inactive-inclusive list Title loads for the app: same key, so this
+  // reads the shared cache entry rather than making a second request.
+  const { opdivs } = useOpDivs(true)
   const activeDataCallId = selectedDatacall?.datacallid ?? latestDataCallId
   const datacallName = selectedDatacall?.datacall ?? ''
   const systemCount = fismaSystems.length
@@ -119,21 +121,12 @@ export default function HomePageContainer() {
     activeDataCallId
   )
 
-  const handleExport = async () => {
+  const handleExport = () => {
     if (!exportCallId) return
-    setExporting(true)
-    try {
-      // Selection drives scope: with rows selected, export just those; with
-      // nothing selected, fall back to the full-datacall export.
-      const scope = selectedRows.length > 0 ? selectedRows : undefined
-      await exportSystemAnswers(exportCallId, scope)
-    } catch (error) {
-      if (!isAuthHandled(error)) {
-        notify(ERROR_MESSAGES.tryAgain, 'warning', { autoHideDuration: 4000 })
-      }
-    } finally {
-      setExporting(false)
-    }
+    // Selection drives scope: with rows selected, export just those; with
+    // nothing selected, fall back to the full-datacall export.
+    const fsids = selectedRows.length > 0 ? selectedRows : undefined
+    exportAnswers({ datacallId: exportCallId, fsids })
   }
 
   // Mirrors the header Add-system flow. The list is refetched rather than

@@ -5,13 +5,10 @@ import { questionnairePath } from '@/views/QuestionnairePage/deepLink'
 import { Box, Button, CircularProgress, Typography } from '@mui/material'
 import _ from 'lodash'
 
-import {
-  FismaSystemType,
-  FormValidType,
-  FormValidHelperText,
-  ScoreAggregate,
-} from '@/types'
+import { FismaSystemType, FormValidType, FormValidHelperText } from '@/types'
 import { sortDatacallsByDeadline } from '@/utils/sortDatacallsByDeadline'
+import { useSystemAggregates } from '@/utils/scores'
+import { EMPTY_LIST } from '@/utils/emptyList'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/api/keys'
 import { useContextProp } from '@/views/Title/Context'
@@ -89,29 +86,13 @@ export default function SystemDetailPage() {
 
   // Score aggregates across every datacall for this system. Used to render the
   // overall score, the pillar snapshot, and the trend line in the score hero.
-  // Mirrors the PillarScoresPage call (include_pillars=true).
-  const [scores, setScores] = useState<ScoreAggregate[]>([])
-  useEffect(() => {
-    if (!systemId) return
-    const controller = new AbortController()
-    async function fetchScores() {
-      try {
-        const res = await axiosInstance.get(
-          `/scores/aggregate?fismasystemid=${systemId}&include_pillars=true`,
-          { signal: controller.signal }
-        )
-        setScores(res.data?.data ?? [])
-      } catch (error) {
-        if (controller.signal.aborted) return
-        if (isAuthHandled(error)) return
-        console.error('Failed to load system scores', error)
-      }
-    }
-    fetchScores()
-    return () => {
-      controller.abort()
-    }
-  }, [systemId])
+  // Shares its cache entry with PillarScoresPage. Gated on the resolution,
+  // not just the id: a system outside the caller's scope answers 403 here,
+  // and the snackbar that raises would sit on top of the not-found page.
+  const { data: scoresData } = useSystemAggregates(systemId, {
+    enabled: resolution.status === 'found',
+  })
+  const scores = scoresData ?? EMPTY_LIST
 
   // Decommission-specific state
   const [decommissionDate, setDecommissionDate] = useState('')

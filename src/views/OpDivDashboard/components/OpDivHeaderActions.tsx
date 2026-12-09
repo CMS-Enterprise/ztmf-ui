@@ -28,10 +28,10 @@ import {
   collectExportCallIds,
   deriveExportCallId,
 } from '@/views/Home/exportCall'
-import { buildExportUrl, exportSystemAnswers } from '@/utils/exportSystems'
-import { ERROR_MESSAGES } from '@/constants'
+import { buildExportUrl } from '@/utils/exportSystems'
+import { useExportSystemAnswers } from '@/hooks/useExportSystemAnswers'
 import { Routes } from '@/router/constants'
-import { isAuthHandled, notify } from '@/utils/notify'
+import { notify } from '@/utils/notify'
 import { isAdmin, isUnscopedWriteAdmin } from '@/utils/userRoles'
 import { useContextProp } from '@/views/Title/Context'
 import EditOpDivModal from './EditOpDivModal'
@@ -78,7 +78,8 @@ export default function OpDivHeaderActions({
   } = useContextProp()
   const queryClient = useQueryClient()
 
-  const [exporting, setExporting] = useState(false)
+  const { mutate: exportAnswers, isPending: exporting } =
+    useExportSystemAnswers()
   const [exportAnchor, setExportAnchor] = useState<null | HTMLElement>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -127,17 +128,8 @@ export default function OpDivHeaderActions({
   const exportIds = exportUnfiltered ? undefined : systemIds
   const exportTooLong = !idsFit && !coversCallerScope
 
-  const runExport = async (callId: number) => {
-    setExporting(true)
-    try {
-      await exportSystemAnswers(callId, exportIds)
-    } catch (error) {
-      if (!isAuthHandled(error)) {
-        notify(ERROR_MESSAGES.tryAgain, 'warning', { autoHideDuration: 4000 })
-      }
-    } finally {
-      setExporting(false)
-    }
+  const runExport = (callId: number) => {
+    exportAnswers({ datacallId: callId, fsids: exportIds })
   }
 
   const handleExportClick = (event: React.MouseEvent<HTMLElement>) => {
@@ -145,7 +137,7 @@ export default function OpDivHeaderActions({
       setExportAnchor(event.currentTarget)
       return
     }
-    if (singleExportCallId) void runExport(singleExportCallId)
+    if (singleExportCallId) runExport(singleExportCallId)
   }
 
   const scopeLabel = isAggregate ? 'all OpDivs' : opdiv?.code ?? ''
@@ -225,7 +217,7 @@ export default function OpDivHeaderActions({
             key={callId}
             onClick={() => {
               setExportAnchor(null)
-              void runExport(callId)
+              runExport(callId)
             }}
           >
             {callName(callId)}
