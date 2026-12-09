@@ -1103,6 +1103,11 @@ export default function FismaTable({
               backgroundColor: colors.neutral50,
               '--actions-bg': colors.neutral50,
             },
+            // The grid's hover and selected colors replace the gray, so the
+            // pinned actions cell goes back to the plain base under its tint.
+            '& .past-call-row:hover, & .past-call-row.Mui-selected': {
+              '--actions-bg': colors.white,
+            },
             '& .past-call-row .MuiDataGrid-cell': {
               color: colors.neutral500,
             },

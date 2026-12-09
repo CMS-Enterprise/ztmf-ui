@@ -1083,9 +1083,12 @@ export default function UserTable() {
               // background applies to every cell in the row so it shows
               // through the DataGrid's cell layer; the stripe sits on the
               // row's first cell so it isn't clipped by the row's overflow.
+              // The cells' solid fill hides the row's hover tint, so the
+              // pinned actions cell drops its tint too.
               '& .MuiDataGrid-row.is-editing-row, & .MuiDataGrid-row.is-editing-row .MuiDataGrid-cell':
                 {
                   backgroundColor: colors.surfaceAlt,
+                  '--actions-tint': 'transparent',
                 },
               '& .MuiDataGrid-row.is-editing-row .MuiDataGrid-cell:first-of-type':
                 {
