@@ -29,8 +29,10 @@ export function hasMoreToRight({
  * The container is passed as a callback ref because the scrolling element
  * may mount later than the container, as a DataGrid's does. Scroll events
  * are caught on the container in the capture phase, since they do not
- * bubble up from the inner element. The container also gets the inner
- * element's scroll distance as the `--scroll-left` CSS variable.
+ * bubble up from the inner element. The container also gets two CSS
+ * variables: `--scroll-left`, the inner element's scroll distance, and
+ * `--scrollbar-width`, the width of its vertical scrollbar (0 when the
+ * scrollbar overlays the content).
  * @param {string} selector - CSS selector for the scrolling element inside
  *   the container, e.g. '.MuiDataGrid-virtualScroller'.
  * @param {Function} [isHidden] - Decides whether content is hidden, given
@@ -54,30 +56,58 @@ export default function useHorizontalOverflow(
   useEffect(() => {
     if (!container) return
     let frame = 0
+    let box: HTMLElement | null = null
+    let lastLeft = 0
     const measure = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const box = container.querySelector<HTMLElement>(selector)
-        setMoreRight(box ? isHidden(box, container) : false)
+        if (!box) {
+          setMoreRight(false)
+          return
+        }
+        container.style.setProperty(
+          '--scrollbar-width',
+          `${box.offsetWidth - box.clientWidth}px`
+        )
+        setMoreRight(isHidden(box, container))
       })
     }
-    // Exposed as a CSS variable on the container, set right away rather
-    // than in the next frame, so styles that follow the scroll do not lag
-    // a frame behind it.
-    const onScroll = (event: Event) => {
-      const box = container.querySelector<HTMLElement>(selector)
-      if (box && event.target === box) {
-        container.style.setProperty('--scroll-left', `${box.scrollLeft}px`)
+    // The container's size covers window resizes. The scrolling element's
+    // size changes when a vertical scrollbar comes or goes, and its content's
+    // size changes when columns are added or change width. Column widths
+    // change through style updates, which a MutationObserver on child lists
+    // would miss.
+    const resize = new ResizeObserver(measure)
+    resize.observe(container)
+    const watch = () => {
+      const next = container.querySelector<HTMLElement>(selector)
+      if (next === box) return
+      resize.disconnect()
+      resize.observe(container)
+      box = next
+      lastLeft = box?.scrollLeft ?? 0
+      container.style.setProperty('--scroll-left', `${lastLeft}px`)
+      if (box) {
+        resize.observe(box)
+        for (const child of box.children) resize.observe(child)
       }
       measure()
     }
-    measure()
+    // Set right away rather than in the next frame, so styles that follow
+    // the scroll do not lag a frame behind it. Scrolling up and down changes
+    // nothing sideways, so it skips the measurement.
+    const onScroll = (event: Event) => {
+      if (!box || event.target !== box) return
+      if (box.scrollLeft === lastLeft) return
+      lastLeft = box.scrollLeft
+      container.style.setProperty('--scroll-left', `${lastLeft}px`)
+      measure()
+    }
+    watch()
     container.addEventListener('scroll', onScroll, true)
-    // Window resizes change the box width; new rows and columns change the
-    // content width without resizing anything.
-    const resize = new ResizeObserver(measure)
-    resize.observe(container)
-    const mutation = new MutationObserver(measure)
+    // Only looks for the scrolling element mounting or being replaced, so
+    // rows swapping in and out while scrolling cost one query each.
+    const mutation = new MutationObserver(watch)
     mutation.observe(container, { childList: true, subtree: true })
     return () => {
       cancelAnimationFrame(frame)

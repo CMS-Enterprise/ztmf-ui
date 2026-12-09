@@ -278,17 +278,20 @@ describe('UserTable pagination', () => {
 })
 
 describe('UserTable pinned actions column', () => {
-  // jsdom does no layout, so every rect reads as 0. Fake the header rects:
-  // the actions header starts at x = 800 and every other header ends at
-  // `otherRight`. Other elements keep the real rect.
+  // jsdom does no layout, so every rect reads as 0. Fake the rects: the
+  // actions header and body cells start at x = 800 and every other header
+  // ends at `otherRight`. Other elements keep the real rect.
   const realRect = Element.prototype.getBoundingClientRect
 
   function placeHeaders(otherRight: number) {
     jest
       .spyOn(Element.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: Element) {
-        if (this.classList.contains('MuiDataGrid-columnHeader')) {
-          const isActions = this.getAttribute('data-field') === 'actions'
+        const isActions = this.getAttribute('data-field') === 'actions'
+        if (
+          this.classList.contains('MuiDataGrid-columnHeader') ||
+          (isActions && this.classList.contains('MuiDataGrid-cell'))
+        ) {
           const left = isActions ? 800 : 0
           const right = isActions ? 900 : otherRight
           return {

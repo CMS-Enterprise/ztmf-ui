@@ -31,7 +31,12 @@ describe('hasMoreToRight', () => {
   })
 })
 
-type Box = { scrollLeft: number; clientWidth: number; scrollWidth: number }
+type Box = {
+  scrollLeft: number
+  clientWidth: number
+  scrollWidth: number
+  offsetWidth?: number
+}
 
 // jsdom does no layout, so every size reads as 0. Pin the values the hook
 // reads on the element itself.
@@ -45,7 +50,11 @@ function Probe({ showInner = true }: { showInner?: boolean }) {
   const [ref, moreRight] = useHorizontalOverflow('.scroller')
   return (
     <div ref={ref} data-testid="container">
-      {showInner && <div className="scroller" data-testid="inner" />}
+      {showInner && (
+        <div className="scroller" data-testid="inner">
+          <div data-testid="content" />
+        </div>
+      )}
       <span data-testid="result">{String(moreRight)}</span>
     </div>
   )
@@ -64,15 +73,26 @@ function ProbeWithOther() {
 }
 
 // Same as Probe, but measures with a custom check instead of the default.
+// Changing `innerKey` swaps in a new scrolling element, as a grid does when
+// it remounts its scroller. `rows` adds children inside it without
+// replacing it, as a grid does while rows scroll in and out.
 function ProbeWithCheck({
   isHidden,
+  innerKey = 'a',
+  rows = 0,
 }: {
   isHidden: (box: HTMLElement, container: HTMLElement) => boolean
+  innerKey?: string
+  rows?: number
 }) {
   const [ref, moreRight] = useHorizontalOverflow('.scroller', isHidden)
   return (
     <div ref={ref} data-testid="container">
-      <div className="scroller" data-testid="inner" />
+      <div key={innerKey} className="scroller" data-testid="inner">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="row" />
+        ))}
+      </div>
       <span data-testid="result">{String(moreRight)}</span>
     </div>
   )
@@ -181,8 +201,9 @@ describe('useHorizontalOverflow', () => {
     // else should not write the variable.
     setBox(inner, { ...overflowing, scrollLeft: 120 })
     setBox(other, { ...overflowing, scrollLeft: 300 })
+    // The hook records the starting scroll of 0 when it finds the element.
     fireEvent.scroll(other)
-    expect(container.style.getPropertyValue('--scroll-left')).toBe('')
+    expect(container.style.getPropertyValue('--scroll-left')).toBe('0px')
 
     // Once set by the inner element, a later scroll elsewhere leaves it alone.
     fireEvent.scroll(inner)
@@ -235,6 +256,105 @@ describe('useHorizontalOverflow', () => {
     )
   })
 
+  it('does not re-measure on a scroll that leaves scrollLeft unchanged', async () => {
+    const isHidden = jest.fn(() => false)
+    render(<ProbeWithCheck isHidden={isHidden} />)
+    const inner = screen.getByTestId('inner')
+    setBox(inner, overflowing)
+    await flushFrame()
+    isHidden.mockClear()
+
+    // An up or down scroll fires the same event but moves nothing sideways.
+    Object.defineProperty(inner, 'scrollTop', {
+      configurable: true,
+      value: 300,
+    })
+    fireEvent.scroll(inner)
+    await flushFrame()
+
+    expect(isHidden).not.toHaveBeenCalled()
+
+    // A sideways scroll still measures.
+    setBox(inner, { ...overflowing, scrollLeft: 50 })
+    fireEvent.scroll(inner)
+    await flushFrame()
+    expect(isHidden).toHaveBeenCalledTimes(1)
+  })
+
+  it('sets --scrollbar-width from the gap between offsetWidth and clientWidth', async () => {
+    await renderWith({ ...overflowing, offsetWidth: 417 })
+    expect(
+      screen
+        .getByTestId('container')
+        .style.getPropertyValue('--scrollbar-width')
+    ).toBe('17px')
+  })
+
+  it('sets --scrollbar-width to 0 when the scrollbar overlays the content', async () => {
+    await renderWith({ ...overflowing, offsetWidth: 400 })
+    expect(
+      screen
+        .getByTestId('container')
+        .style.getPropertyValue('--scrollbar-width')
+    ).toBe('0px')
+  })
+
+  it('watches the scrolling element and its children for resizes', async () => {
+    await renderWith(fitting)
+    const observe = resizeInstances[0].observe
+    expect(observe).toHaveBeenCalledWith(screen.getByTestId('inner'))
+    expect(observe).toHaveBeenCalledWith(screen.getByTestId('content'))
+  })
+
+  it('re-attaches its observers when the scrolling element is replaced', async () => {
+    const isHidden = jest.fn(() => false)
+    const { rerender } = render(<ProbeWithCheck isHidden={isHidden} />)
+    await flushFrame()
+    const first = screen.getByTestId('inner')
+    const { observe, disconnect } = resizeInstances[0]
+    observe.mockClear()
+    disconnect.mockClear()
+    isHidden.mockClear()
+
+    rerender(<ProbeWithCheck isHidden={isHidden} innerKey="b" />)
+    const second = screen.getByTestId('inner')
+    expect(second).not.toBe(first)
+    await flushFrame()
+
+    // Compared by identity, since toHaveBeenCalledWith treats two empty
+    // divs as equal.
+    const observed = observe.mock.calls.map(([el]) => el)
+    expect(disconnect).toHaveBeenCalled()
+    expect(observed).toContain(screen.getByTestId('container'))
+    expect(observed).toContain(second)
+    expect(observed).not.toContain(first)
+    // The new element is measured, not the old one.
+    expect(isHidden).toHaveBeenCalled()
+    for (const [box] of isHidden.mock.calls as unknown as [HTMLElement][]) {
+      expect(box).toBe(second)
+    }
+  })
+
+  it('does not re-measure when a mutation leaves the scrolling element in place', async () => {
+    const isHidden = jest.fn(() => false)
+    const { rerender } = render(<ProbeWithCheck isHidden={isHidden} />)
+    await flushFrame()
+    const inner = screen.getByTestId('inner')
+    const { observe, disconnect } = resizeInstances[0]
+    observe.mockClear()
+    disconnect.mockClear()
+    isHidden.mockClear()
+
+    rerender(<ProbeWithCheck isHidden={isHidden} rows={3} />)
+    expect(screen.getByTestId('inner')).toBe(inner)
+    expect(inner.children).toHaveLength(3)
+    await flushFrame()
+
+    expect(isHidden).not.toHaveBeenCalled()
+    expect(disconnect).not.toHaveBeenCalled()
+    expect(observe).not.toHaveBeenCalled()
+  })
+
   it('removes its listener and observers on unmount', async () => {
     const mutationDisconnect = jest.spyOn(
       MutationObserver.prototype,
@@ -255,11 +375,11 @@ describe('useHorizontalOverflow', () => {
     )
     // The removed function has to be the one that was added. If it were
     // not, a scroll after unmount would still reach the hook and write the
-    // CSS variable.
+    // CSS variable over the starting value of 0.
     const inner = container.querySelector<HTMLElement>('.scroller')!
     setBox(inner, { ...overflowing, scrollLeft: 120 })
     fireEvent.scroll(inner)
-    expect(container.style.getPropertyValue('--scroll-left')).toBe('')
+    expect(container.style.getPropertyValue('--scroll-left')).toBe('0px')
     expect(resizeInstances[0].disconnect).toHaveBeenCalled()
     expect(mutationDisconnect).toHaveBeenCalled()
     expect(cancelFrame).toHaveBeenCalled()

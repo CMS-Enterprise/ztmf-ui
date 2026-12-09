@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import useStickyActionsColumn, {
   columnsUnderPinned,
   hiddenUnderPinned,
+  pinnedLeftEdge,
+  pinnedTravel,
+  stickyActionsSx,
 } from './useStickyActionsColumn'
 
 describe('hiddenUnderPinned', () => {
@@ -101,6 +104,137 @@ describe('columnsUnderPinned', () => {
     const { container, scroller } = buildGrid({ actions: actionsHeader })
     expect(columnsUnderPinned(scroller, container)).toBe(false)
   })
+
+  it('measures against the actions body cell when there is one', () => {
+    // The header says the name column only touches the pinned one, but the
+    // body cell, which lines up with the columns under it, starts earlier.
+    const { container, scroller } = buildGrid({
+      name: { left: 0, right: 800 },
+      actions: actionsHeader,
+    })
+    addActionsCell(scroller, { left: 780, right: 880 })
+    expect(columnsUnderPinned(scroller, container)).toBe(true)
+  })
+})
+
+// Adds a body cell for the actions column inside the scroller.
+function addActionsCell(scroller: HTMLElement, rect: Rect) {
+  const cell = document.createElement('div')
+  cell.className = 'MuiDataGrid-cell'
+  cell.dataset.field = 'actions'
+  setRect(cell, rect)
+  scroller.appendChild(cell)
+  return cell
+}
+
+describe('pinnedLeftEdge', () => {
+  it('prefers the actions body cell over the header', () => {
+    const { container, scroller } = buildGrid({ actions: actionsHeader })
+    addActionsCell(scroller, { left: 780, right: 880 })
+    expect(pinnedLeftEdge(container)).toBe(780)
+  })
+
+  it('falls back to the actions header when there are no rows', () => {
+    const { container } = buildGrid({
+      name: { left: 0, right: 400 },
+      actions: actionsHeader,
+    })
+    expect(pinnedLeftEdge(container)).toBe(800)
+  })
+
+  it('is null when there is no actions column', () => {
+    const { container } = buildGrid({ name: { left: 0, right: 400 } })
+    expect(pinnedLeftEdge(container)).toBeNull()
+  })
+})
+
+type Offset = { offsetLeft: number; offsetWidth: number }
+
+// jsdom does no layout, so offsets and client sizes read as 0. Pin the ones
+// pinnedTravel reads.
+function setOffsets(
+  el: HTMLElement,
+  values: Partial<Offset & { clientWidth: number }>
+) {
+  for (const [key, value] of Object.entries(values)) {
+    Object.defineProperty(el, key, { configurable: true, value })
+  }
+}
+
+// Builds a grid whose header cells sit at the given layout offsets, with a
+// scroller of the given visible width.
+function buildOffsetGrid(headers: Record<string, Offset>, clientWidth: number) {
+  const { container, scroller } = buildGrid({})
+  setOffsets(scroller, { clientWidth })
+  for (const [field, offset] of Object.entries(headers)) {
+    const header = document.createElement('div')
+    header.className = 'MuiDataGrid-columnHeader'
+    header.dataset.field = field
+    setOffsets(header, offset)
+    container.appendChild(header)
+  }
+  return { container, scroller }
+}
+
+describe('pinnedTravel', () => {
+  it('is 0 when every column fits', () => {
+    // 400 of columns plus 100 of actions fits in 600.
+    const { container, scroller } = buildOffsetGrid(
+      {
+        name: { offsetLeft: 0, offsetWidth: 400 },
+        actions: { offsetLeft: 400, offsetWidth: 100 },
+      },
+      600
+    )
+    expect(pinnedTravel(scroller, container)).toBe(0)
+  })
+
+  it('is how far the columns overflow the visible width', () => {
+    // 900 of columns plus 100 of actions is 400 more than the 600 shown.
+    const { container, scroller } = buildOffsetGrid(
+      {
+        name: { offsetLeft: 0, offsetWidth: 400 },
+        score: { offsetLeft: 400, offsetWidth: 500 },
+        actions: { offsetLeft: 900, offsetWidth: 100 },
+      },
+      600
+    )
+    expect(pinnedTravel(scroller, container)).toBe(400)
+  })
+
+  it('is 0 when there is no actions header', () => {
+    const { container, scroller } = buildOffsetGrid(
+      { name: { offsetLeft: 0, offsetWidth: 2000 } },
+      600
+    )
+    expect(pinnedTravel(scroller, container)).toBe(0)
+  })
+})
+
+describe('stickyActionsSx', () => {
+  const rules = stickyActionsSx as Record<string, Record<string, unknown>>
+  const headerRule = rules['& .MuiDataGrid-columnHeader[data-field="actions"]']
+  const cellRule = rules['& .MuiDataGrid-cell[data-field="actions"]']
+
+  it('keeps the header cell clear of the vertical scrollbar', () => {
+    expect(headerRule.position).toBe('sticky')
+    expect(headerRule.right).toBe('var(--scrollbar-width, 0px)')
+  })
+
+  it('stacks the header cell above the grid column separators', () => {
+    // The separators sit at z-index 100.
+    expect(headerRule.zIndex).toBeGreaterThan(100)
+  })
+
+  it('shifts the header cell back only as far as the body cells stick', () => {
+    expect(headerRule.transform).toBe(
+      'translateX(min(var(--scroll-left, 0px), var(--pinned-travel, 100vw)))'
+    )
+  })
+
+  it('pins the body cells to the right edge', () => {
+    expect(cellRule).toMatchObject({ position: 'sticky', right: 0, zIndex: 2 })
+  })
 })
 
 // Lets queued observer callbacks run, then fires the pending animation
@@ -160,8 +294,8 @@ const header = (field: string) =>
   )!
 
 // Places the columns so the score column reaches `scoreRight`, with the
-// actions column starting at 800. The first [data-field="actions"] element
-// is the header, which is what the focus handler measures against.
+// actions column starting at 800. The actions body cell is what the focus
+// handler measures against, with the header as the fallback.
 function placeColumns(scoreRight: number) {
   setRect(header('name'), { left: 0, right: 400 })
   setRect(header('score'), { left: 400, right: scoreRight })
@@ -210,9 +344,24 @@ describe('useStickyActionsColumn', () => {
     expect(screen.getByTestId('grid-props')).toHaveClass('has-more-right')
 
     placeColumns(800)
-    fireEvent.scroll(screen.getByTestId('scroller'))
+    // A scroll that leaves scrollLeft where it was is skipped, so move it.
+    const scroller = screen.getByTestId('scroller')
+    scroller.scrollLeft = 150
+    fireEvent.scroll(scroller)
     await flushFrame()
     expect(screen.getByTestId('grid-props')).not.toHaveClass('has-more-right')
+  })
+
+  it('sets --pinned-travel on the container when it measures', async () => {
+    render(<Probe />)
+    setOffsets(header('name'), { offsetLeft: 0, offsetWidth: 400 })
+    setOffsets(header('score'), { offsetLeft: 400, offsetWidth: 500 })
+    setOffsets(header('actions'), { offsetLeft: 900, offsetWidth: 100 })
+    setOffsets(screen.getByTestId('scroller'), { clientWidth: 600 })
+    await flushFrame()
+    expect(
+      screen.getByTestId('container').style.getPropertyValue('--pinned-travel')
+    ).toBe('400px')
   })
 
   describe('when a cell gets keyboard focus', () => {
@@ -287,6 +436,50 @@ describe('useStickyActionsColumn', () => {
       expect(scroller.scrollLeft).toBe(0)
     })
 
+    it('leaves the scroll alone for focus that follows a mouse press', async () => {
+      render(<Probe />)
+      placeColumns(950)
+      await flushFrame()
+      const scroller = screen.getByTestId('scroller')
+      const scoreCell = screen.getByTestId('score-cell')
+
+      fireEvent.pointerDown(scoreCell)
+      fireEvent.focusIn(scoreCell)
+      await flushFrame()
+
+      expect(scroller.scrollLeft).toBe(0)
+    })
+
+    it('scrolls again once a key is pressed after a mouse press', async () => {
+      render(<Probe />)
+      placeColumns(950)
+      await flushFrame()
+      const scroller = screen.getByTestId('scroller')
+      const scoreCell = screen.getByTestId('score-cell')
+
+      fireEvent.pointerDown(scoreCell)
+      fireEvent.keyDown(scoreCell, { key: 'ArrowRight' })
+      fireEvent.focusIn(scoreCell)
+      await flushFrame()
+
+      expect(scroller.scrollLeft).toBe(150)
+    })
+
+    it('counts a key pressed outside the grid, such as Tab into it', async () => {
+      render(<Probe />)
+      placeColumns(950)
+      await flushFrame()
+      const scroller = screen.getByTestId('scroller')
+      const scoreCell = screen.getByTestId('score-cell')
+
+      fireEvent.pointerDown(scoreCell)
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      fireEvent.focusIn(scoreCell)
+      await flushFrame()
+
+      expect(scroller.scrollLeft).toBe(150)
+    })
+
     it('ignores focus outside any grid cell', async () => {
       render(<Probe />)
       placeColumns(950)
@@ -307,6 +500,7 @@ describe('useStickyActionsColumn', () => {
     const scroller = screen.getByTestId('scroller')
     const scoreCell = screen.getByTestId('score-cell')
     const removeListener = jest.spyOn(container, 'removeEventListener')
+    const removeDocListener = jest.spyOn(document, 'removeEventListener')
     const cancelFrame = jest.spyOn(window, 'cancelAnimationFrame')
 
     // Queue a scroll, then unmount before its frame runs.
@@ -316,6 +510,16 @@ describe('useStickyActionsColumn', () => {
     await flushFrame()
 
     expect(removeListener).toHaveBeenCalledWith('focusin', expect.any(Function))
+    expect(removeDocListener).toHaveBeenCalledWith(
+      'pointerdown',
+      expect.any(Function),
+      true
+    )
+    expect(removeDocListener).toHaveBeenCalledWith(
+      'keydown',
+      expect.any(Function),
+      true
+    )
     expect(cancelFrame).toHaveBeenCalled()
     expect(scroller.scrollLeft).toBe(0)
 
