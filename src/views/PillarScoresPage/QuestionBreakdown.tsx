@@ -86,6 +86,9 @@ export default function QuestionBreakdown({
   const { data: controls } = useSystemControls(fismasystemid, functionIds)
   // No column at all unless the API can read Decoder Ring (or serves its last copy).
   const showControls = hasDecoderRing(controls)
+  const anyControls =
+    showControls &&
+    Object.values(controls.functions).some((fc) => fc.controls.length > 0)
   const [openFunction, setOpenFunction] = useState<number>()
   const [pillarFilter, setPillarFilter] = useState<string | null>(null)
   const [tierFilter, setTierFilter] = useState<ScoreTier | null>(null)
@@ -129,7 +132,7 @@ export default function QuestionBreakdown({
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {/* The export is built from Decoder Ring, so only while it answers. */}
-          {controls?.status === 'ok' && (
+          {controls?.status === 'ok' && anyControls && (
             <ExportControlsButton
               fismasystemid={fismasystemid}
               datacallid={datacallid}
@@ -179,9 +182,11 @@ export default function QuestionBreakdown({
             {filtered.map((r) => {
               const fc = controls?.functions[String(r.functionid)]
               const open = openFunction === r.functionid
-              const next = fc
-                ? nextLevelControls(fc.controls, systemProfile, r.rawScore)
-                : new Set<string>()
+              // No option score means no answer to move up from, as in the export.
+              const next =
+                fc && r.answered
+                  ? nextLevelControls(fc.controls, systemProfile, r.rawScore)
+                  : new Set<string>()
               return (
                 <Fragment key={r.scoreid}>
                   <TableRow>
@@ -237,7 +242,7 @@ export default function QuestionBreakdown({
                       <ScoreCell score={r.displayScore} tier={r.tier} />
                     </TableCell>
                   </TableRow>
-                  {open && fc && (
+                  {showControls && open && fc && fc.controls.length > 0 && (
                     <TableRow>
                       <TableCell
                         colSpan={4}
@@ -316,8 +321,10 @@ function ExportControlsButton({
           status === 503
             ? "Decoder Ring isn't responding, so the controls can't be exported. Try again shortly."
             : status === 429
-              ? "You've exported a lot in a short time. Try again in a minute."
-              : ERROR_MESSAGES.tryAgain,
+              ? 'Exports are busy right now. Try again in a few seconds.'
+              : status === 404
+                ? 'There are no controls to export.'
+                : ERROR_MESSAGES.tryAgain,
           'warning',
           { autoHideDuration: 4000 }
         )

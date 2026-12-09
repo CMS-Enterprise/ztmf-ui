@@ -48,6 +48,8 @@ export interface QuestionBreakdownRow {
   functionid: number
   // The answer's 1-4 maturity, before the x1.25 scaling.
   rawScore: number
+  // False when the score has no option score; rawScore then reads as 1.
+  answered: boolean
   displayScore: number
   tier: ScoreTier
 }
@@ -168,6 +170,7 @@ export function useQuestionBreakdown(
         functionName: q.functionName,
         functionid: fid,
         rawScore,
+        answered: s.functionoption?.score != null,
         displayScore,
         tier: tierForScore(displayScore),
       })

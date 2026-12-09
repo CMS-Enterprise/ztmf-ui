@@ -33,6 +33,7 @@ jest.mock('./useQuestionBreakdown', () => ({
         functionName: 'AccessManagement',
         functionid: 517,
         rawScore: 2,
+        answered: true,
         displayScore: 2.5,
         tier: 'Initial',
       },
@@ -206,7 +207,8 @@ describe('QuestionBreakdown related controls', () => {
 
   it.each([
     [503, /^Decoder Ring isn't responding/],
-    [429, /^You've exported a lot in a short time/],
+    [429, /^Exports are busy right now/],
+    [404, /^There are no controls to export/],
   ])('explains an export answered %i', async (code, message) => {
     get.mockImplementation((url: string) =>
       url.includes('/export')
@@ -248,5 +250,57 @@ describe('QuestionBreakdown related controls', () => {
     expect(
       screen.queryByRole('button', { name: /^Export/ })
     ).not.toBeInTheDocument()
+  })
+
+  it('offers no system export when no question has controls', async () => {
+    get.mockResolvedValue({
+      data: {
+        data: {
+          status: 'ok',
+          catalogLabel: 'CMS ARS 5.2',
+          functions: { '517': { controls: [] } },
+        },
+      },
+    })
+    renderWithQueryClient(
+      <QuestionBreakdown
+        fismasystemid={3}
+        datacallid={9}
+        systemProfile={null}
+      />
+    )
+    expect(await screen.findByText('None mapped')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^Export/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('closes an open row once Decoder Ring stops answering', async () => {
+    get.mockResolvedValue(controlsAre('ok'))
+    const { queryClient } = renderWithQueryClient(
+      <QuestionBreakdown
+        fismasystemid={3}
+        datacallid={9}
+        systemProfile={null}
+      />
+    )
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^1 control/ })
+    )
+    expect(document.getElementById('controls-517')).toBeInTheDocument()
+
+    get.mockResolvedValue({
+      data: {
+        data: {
+          status: 'unavailable',
+          functions: { '517': { controls: [] } },
+        },
+      },
+    })
+    await queryClient.refetchQueries()
+    await waitFor(() =>
+      expect(screen.queryByText('Related controls')).not.toBeInTheDocument()
+    )
+    expect(document.getElementById('controls-517')).not.toBeInTheDocument()
   })
 })
