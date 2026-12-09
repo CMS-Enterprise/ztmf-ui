@@ -98,6 +98,36 @@ function ProbeWithCheck({
   )
 }
 
+// A stand-in for a DataGrid: a header row whose cells set their widths in
+// inline styles, and a scrolling element with a row. `styleWatch` is passed
+// straight to the hook. Changing `headerKey` swaps in a new header row.
+function ProbeWithStyles({
+  isHidden,
+  styleWatch,
+  headerKey = 'a',
+}: {
+  isHidden: (box: HTMLElement, container: HTMLElement) => boolean
+  styleWatch?: string
+  headerKey?: string
+}) {
+  const [ref, moreRight] = useHorizontalOverflow(
+    '.scroller',
+    isHidden,
+    styleWatch
+  )
+  return (
+    <div ref={ref} data-testid="container">
+      <div key={headerKey} className="headers" data-testid="headers">
+        <div data-testid="header-cell" />
+      </div>
+      <div className="scroller" data-testid="inner">
+        <div className="row" data-testid="row" />
+      </div>
+      <span data-testid="result">{String(moreRight)}</span>
+    </div>
+  )
+}
+
 const result = () => screen.getByTestId('result').textContent
 
 // Lets queued observer callbacks run, then fires the pending animation frame
@@ -383,5 +413,102 @@ describe('useHorizontalOverflow', () => {
     expect(resizeInstances[0].disconnect).toHaveBeenCalled()
     expect(mutationDisconnect).toHaveBeenCalled()
     expect(cancelFrame).toHaveBeenCalled()
+  })
+  describe('with a style watch selector', () => {
+    // Renders, lets the first measure run, then clears the check so only
+    // later measures are counted.
+    async function renderStyles(styleWatch?: string) {
+      const isHidden = jest.fn(() => false)
+      const utils = render(
+        <ProbeWithStyles isHidden={isHidden} styleWatch={styleWatch} />
+      )
+      await flushFrame()
+      isHidden.mockClear()
+      return { ...utils, isHidden }
+    }
+
+    it('re-measures when a style changes inside the watched element', async () => {
+      const { isHidden } = await renderStyles('.headers')
+      isHidden.mockReturnValue(true)
+
+      screen.getByTestId('header-cell').style.width = '120px'
+      await flushFrame()
+
+      expect(isHidden).toHaveBeenCalledTimes(1)
+      expect(result()).toBe('true')
+    })
+
+    it('ignores other attribute changes inside the watched element', async () => {
+      const { isHidden } = await renderStyles('.headers')
+
+      const cell = screen.getByTestId('header-cell')
+      cell.className = 'wide'
+      cell.dataset.width = '120'
+      await flushFrame()
+
+      expect(isHidden).not.toHaveBeenCalled()
+    })
+
+    it('ignores style changes outside the watched element', async () => {
+      const { isHidden } = await renderStyles('.headers')
+
+      screen.getByTestId('row').style.width = '120px'
+      screen.getByTestId('inner').style.width = '400px'
+      await flushFrame()
+
+      expect(isHidden).not.toHaveBeenCalled()
+    })
+
+    it('does not watch styles when no selector is given', async () => {
+      const { isHidden } = await renderStyles()
+
+      screen.getByTestId('header-cell').style.width = '120px'
+      await flushFrame()
+
+      expect(isHidden).not.toHaveBeenCalled()
+    })
+
+    it('moves to a new watched element when the old one is replaced', async () => {
+      const { isHidden, rerender } = await renderStyles('.headers')
+      const firstCell = screen.getByTestId('header-cell')
+
+      rerender(
+        <ProbeWithStyles
+          isHidden={isHidden}
+          styleWatch=".headers"
+          headerKey="b"
+        />
+      )
+      const secondCell = screen.getByTestId('header-cell')
+      expect(secondCell).not.toBe(firstCell)
+      // Finding the new element measures once.
+      await flushFrame()
+      expect(isHidden).toHaveBeenCalledTimes(1)
+      isHidden.mockClear()
+
+      // The old element is no longer watched.
+      firstCell.style.width = '120px'
+      await flushFrame()
+      expect(isHidden).not.toHaveBeenCalled()
+
+      secondCell.style.width = '120px'
+      await flushFrame()
+      expect(isHidden).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops watching styles on unmount', async () => {
+      const { isHidden, unmount } = await renderStyles('.headers')
+      // Kept so a style can still be set after the tree is gone. A style
+      // observer left connected would still see it.
+      const cell = screen.getByTestId('header-cell')
+      const frame = jest.spyOn(window, 'requestAnimationFrame')
+
+      unmount()
+      cell.style.width = '120px'
+      await flushFrame()
+
+      expect(frame).not.toHaveBeenCalled()
+      expect(isHidden).not.toHaveBeenCalled()
+    })
   })
 })

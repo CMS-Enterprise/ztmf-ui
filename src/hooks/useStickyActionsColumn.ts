@@ -7,6 +7,9 @@ import { colors } from '@/theme/tokens'
 /** The DataGrid element that scrolls the rows sideways. */
 const SCROLLER = '.MuiDataGrid-virtualScroller'
 
+/** The grid's header row, which sets each column's width inline. */
+const HEADER_ROW = '.MuiDataGrid-columnHeaders'
+
 /** Class set on the grid root while columns are hidden past the right edge. */
 const MORE_RIGHT_CLASS = 'has-more-right'
 
@@ -207,7 +210,8 @@ export default function useStickyActionsColumn(
 ): StickyActionsColumn {
   const [overflowRef, moreRight] = useHorizontalOverflow(
     SCROLLER,
-    measurePinned
+    measurePinned,
+    HEADER_ROW
   )
   const [container, setContainer] = useState<HTMLElement | null>(null)
   const ref = useCallback(

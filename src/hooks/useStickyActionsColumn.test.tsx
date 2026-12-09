@@ -259,9 +259,11 @@ function Probe({ columnCount = 3 }: ProbeProps) {
         data-column-buffer={gridProps.columnBuffer}
         className={gridProps.className}
       />
-      <div className="MuiDataGrid-columnHeader" data-field="name" />
-      <div className="MuiDataGrid-columnHeader" data-field="score" />
-      <div className="MuiDataGrid-columnHeader" data-field="actions" />
+      <div className="MuiDataGrid-columnHeaders">
+        <div className="MuiDataGrid-columnHeader" data-field="name" />
+        <div className="MuiDataGrid-columnHeader" data-field="score" />
+        <div className="MuiDataGrid-columnHeader" data-field="actions" />
+      </div>
       <div className="MuiDataGrid-virtualScroller" data-testid="scroller">
         <div
           className="MuiDataGrid-cell"
@@ -350,6 +352,21 @@ describe('useStickyActionsColumn', () => {
     fireEvent.scroll(scroller)
     await flushFrame()
     expect(screen.getByTestId('grid-props')).not.toHaveClass('has-more-right')
+  })
+
+  it('checks again when a header cell gets a new inline width', async () => {
+    render(<Probe />)
+    placeColumns(800)
+    await flushFrame()
+    expect(screen.getByTestId('grid-props')).not.toHaveClass('has-more-right')
+
+    // On a window resize the grid lays out its columns again and writes
+    // the new widths inline. No scroll or resize event follows, so only the
+    // style change can trigger the check.
+    placeColumns(950)
+    header('score').style.width = '550px'
+    await flushFrame()
+    expect(screen.getByTestId('grid-props')).toHaveClass('has-more-right')
   })
 
   it('sets --pinned-travel on the container when it measures', async () => {
