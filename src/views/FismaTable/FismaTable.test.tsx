@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -266,6 +266,79 @@ describe('FismaTable', () => {
       )
 
       expect(onChange).toHaveBeenCalledWith(false)
+    })
+  })
+
+  describe('right-edge scroll hint', () => {
+    // jsdom does no layout, so every rect reads as 0. The hint is decided by
+    // whether any header cell reaches under the pinned actions column, so
+    // fake the rects: the actions header and body cells start at x = 800 and
+    // every other header ends at `otherRight`. Other elements keep the real
+    // rect.
+    const realRect = Element.prototype.getBoundingClientRect
+
+    function placeHeaders(otherRight: number) {
+      jest
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const isActions = this.getAttribute('data-field') === 'actions'
+          if (
+            this.classList.contains('MuiDataGrid-columnHeader') ||
+            (isActions && this.classList.contains('MuiDataGrid-cell'))
+          ) {
+            const left = isActions ? 800 : 0
+            const right = isActions ? 900 : otherRight
+            return {
+              left,
+              right,
+              x: left,
+              y: 0,
+              top: 0,
+              bottom: 40,
+              width: right - left,
+              height: 40,
+              toJSON: () => ({}),
+            } as DOMRect
+          }
+          return realRect.call(this)
+        })
+    }
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+    })
+
+    const gridRoot = () => {
+      const root = document.querySelector('.MuiDataGrid-root')
+      if (!root) throw new Error('grid root not rendered')
+      return root
+    }
+
+    it('marks the grid when a column sits under the actions column', async () => {
+      placeHeaders(1000)
+      render(
+        <MemoryRouter>
+          <FismaTable scores={{}} />
+        </MemoryRouter>
+      )
+
+      await screen.findByText('Imperial Star Destroyer')
+      await waitFor(() => expect(gridRoot()).toHaveClass('has-more-right'))
+    })
+
+    it('leaves the grid unmarked when every column ends before the actions column', async () => {
+      // Touching the actions column is not overlapping it.
+      placeHeaders(800)
+      render(
+        <MemoryRouter>
+          <FismaTable scores={{}} />
+        </MemoryRouter>
+      )
+
+      await screen.findByText('Imperial Star Destroyer')
+      // Give the hook's animation frame time to run before checking.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(gridRoot()).not.toHaveClass('has-more-right')
     })
   })
 })

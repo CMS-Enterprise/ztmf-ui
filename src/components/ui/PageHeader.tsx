@@ -72,8 +72,8 @@ export function PageHeader({
           <Box
             sx={{
               display: 'flex',
+              flexWrap: 'wrap',
               gap: 1.5,
-              flexShrink: 0,
               // CMS Design System applies its focus ring to every focused
               // anchor, while MUI limits it to keyboard focus. Normalize both
               // link-backed and button-backed header actions to MUI's

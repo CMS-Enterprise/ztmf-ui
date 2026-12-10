@@ -6,6 +6,9 @@ import {
   GridRowParams,
 } from '@mui/x-data-grid'
 import useAccessibleGrid from '@/hooks/useAccessibleGrid'
+import useStickyActionsColumn, {
+  stickyActionsSx,
+} from '@/hooks/useStickyActionsColumn'
 import Tooltip from '@mui/material/Tooltip'
 import {
   Alert,
@@ -990,6 +993,8 @@ export default function FismaTable({
     },
   ]
 
+  const stickyActions = useStickyActionsColumn(columns.length)
+
   return (
     <Box
       sx={{
@@ -1020,9 +1025,12 @@ export default function FismaTable({
       />
       {/* Fixed grid height (parity with main): the grid scrolls its rows
           internally while the page scrolls around the card. */}
-      <Box sx={{ height: 600, width: '100%' }}>
+      <Box ref={stickyActions.ref} sx={{ height: 600, width: '100%' }}>
         <DataGrid
           {...accessibleGrid}
+          // The actions column stays pinned to the right edge while the
+          // grid scrolls sideways on a narrow window.
+          {...stickyActions.gridProps}
           rows={rows}
           columns={columns}
           getRowId={(row) => row.fismasystemid}
@@ -1071,6 +1079,7 @@ export default function FismaTable({
           sx={{
             height: '100%',
             border: 'none',
+            ...stickyActionsSx,
             '& .MuiDataGrid-columnHeaders': {
               backgroundColor: colors.neutral50,
             },
@@ -1092,6 +1101,12 @@ export default function FismaTable({
             // older call outright). neutral500 on neutral50 holds AA.
             '& .past-call-row': {
               backgroundColor: colors.neutral50,
+              '--actions-bg': colors.neutral50,
+            },
+            // The grid's hover and selected colors replace the gray, so the
+            // pinned actions cell goes back to the plain base under its tint.
+            '& .past-call-row:hover, & .past-call-row.Mui-selected': {
+              '--actions-bg': colors.white,
             },
             '& .past-call-row .MuiDataGrid-cell': {
               color: colors.neutral500,

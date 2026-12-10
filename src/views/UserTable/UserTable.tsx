@@ -17,6 +17,9 @@ import {
   useGridApiRef,
 } from '@mui/x-data-grid'
 import useAccessibleGrid from '@/hooks/useAccessibleGrid'
+import useStickyActionsColumn, {
+  stickyActionsSx,
+} from '@/hooks/useStickyActionsColumn'
 import { Typography, IconButton, Tooltip } from '@mui/material'
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import './UserTable.css'
@@ -911,6 +914,7 @@ export default function UserTable() {
     setOpDivFilter('all')
     setRoleFilter('all')
   }, [setOpDivFilter, setRoleFilter])
+  const stickyActions = useStickyActionsColumn(columns.length)
 
   return (
     <Box
@@ -979,9 +983,12 @@ export default function UserTable() {
         />
         {/* Fixed grid height (parity with main): rows scroll inside the
             grid while the page scrolls around the card. */}
-        <Box sx={{ height: 600, width: '100%' }}>
+        <Box ref={stickyActions.ref} sx={{ height: 600, width: '100%' }}>
           <DataGrid
             {...accessibleGrid}
+            // The actions column stays pinned to the right edge while the
+            // grid scrolls sideways on a narrow window.
+            {...stickyActions.gridProps}
             aria-label="Users"
             rows={filteredRows}
             apiRef={apiRef}
@@ -1064,6 +1071,7 @@ export default function UserTable() {
               height: '100%',
               border: 'none',
               backgroundColor: colors.white,
+              ...stickyActionsSx,
               '& .MuiDataGrid-columnHeaders': {
                 backgroundColor: colors.neutral50,
               },
@@ -1075,9 +1083,12 @@ export default function UserTable() {
               // background applies to every cell in the row so it shows
               // through the DataGrid's cell layer; the stripe sits on the
               // row's first cell so it isn't clipped by the row's overflow.
+              // The cells' solid fill hides the row's hover tint, so the
+              // pinned actions cell drops its tint too.
               '& .MuiDataGrid-row.is-editing-row, & .MuiDataGrid-row.is-editing-row .MuiDataGrid-cell':
                 {
                   backgroundColor: colors.surfaceAlt,
+                  '--actions-tint': 'transparent',
                 },
               '& .MuiDataGrid-row.is-editing-row .MuiDataGrid-cell:first-of-type':
                 {
