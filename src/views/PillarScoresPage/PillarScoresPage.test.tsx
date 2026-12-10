@@ -5,6 +5,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import PillarScoresPage from './PillarScoresPage'
 import type { userData } from '@/types'
 
+// The breakdown's Decoder Ring controls read the flag config, which uses
+// import.meta (vite) and so cannot load under jest.
 jest.mock('@/axiosConfig', () => ({
   __esModule: true,
   default: { get: jest.fn() },

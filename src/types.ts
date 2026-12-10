@@ -737,3 +737,49 @@ export type ScoreUndoResult = {
   revision: ScoreRevision
   head: ScoreRevisionHead
 }
+
+/** A decoder ring control mapped to a question's ZTMM functions. */
+export type QuestionControl = {
+  controlNumber: string
+  oscalId: string | null
+  title: string
+  parentControlNumber: string | null
+  maturities: string[]
+  baselines: string[]
+  /** CISA's KEY, SUPPORTING or INFORMATIVE; only catalogs with CISA's mapping (NIST) carry it. */
+  designation?: string | null
+  /** CISA marks it If Applicable: it counts only where relevant to the system's scope. */
+  ifApplicable?: boolean
+  href?: string
+}
+
+/**
+ * One question's controls, as the controls card shows them, picked from
+ * {@link SystemControls}. status is ok, stale (decoder ring is down; its last
+ * copy), unavailable (down, nothing cached) or disabled (not configured).
+ */
+export type QuestionControls = {
+  status: 'ok' | 'stale' | 'unavailable' | 'disabled'
+  catalogKey?: string
+  catalogLabel?: string
+  /** The catalog's Decoder Ring as browsers reach it; absent when there's nothing to show. */
+  publicUrl?: string
+  /** Linked to ZTMM functions this catalog doesn't cover (e.g. NIST has no Governance). */
+  notInCatalog?: boolean
+  controls: QuestionControl[]
+}
+
+/**
+ * GET /fismasystems/{id}/controls?functionid=…: several functions' controls
+ * from the system's catalog, read once. Keyed by functionid.
+ */
+export type SystemControls = {
+  status: QuestionControls['status']
+  catalogKey?: string
+  catalogLabel?: string
+  publicUrl?: string
+  functions: Record<
+    string,
+    { notInCatalog?: boolean; controls: QuestionControl[] }
+  >
+}

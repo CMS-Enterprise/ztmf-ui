@@ -79,6 +79,49 @@ export function resolveFipsBaseline(
   return level && ceiling < 4 ? { level, ceiling } : null
 }
 
+/**
+ * What decides which Decoder Ring controls a system needs. hva
+ * is null when the system record does not say.
+ */
+export type SystemControlProfile = {
+  level: FipsImpactLevel
+  hva: boolean | null
+}
+
+// The level falls back to the Insights payload as resolveFipsBaseline's does,
+// so the card and the strip agree. Null without a level: nothing is marked.
+export function controlProfileFor(
+  system: { fips?: string | null; hva?: boolean | null } | null | undefined,
+  insight?: { fips_impact_level?: unknown } | null
+): SystemControlProfile | null {
+  const level =
+    asImpactLevel(system?.fips) ?? asImpactLevel(insight?.fips_impact_level)
+  return level
+    ? { level, hva: typeof system?.hva === 'boolean' ? system.hva : null }
+    : null
+}
+
+/**
+ * Whether a system needs a control: its FIPS level's controls, plus the HVA ones
+ * for an HVA (ARS's HVA column adds to a level rather than replacing it).
+ * Supplemental (ARS) never counts.
+ */
+export function requirementFor(
+  baselines: readonly string[],
+  { level, hva }: SystemControlProfile
+): 'required' | 'not-required' | 'unknown' {
+  if (baselines.includes(level) || (hva === true && baselines.includes('HVA')))
+    return 'required'
+  // Hinges on what ZTMF does not record: whether the system is an HVA (ARS), or
+  // processes PII (NIST's Privacy baseline). Never marked not required on a guess.
+  if (
+    (hva === null && baselines.includes('HVA')) ||
+    baselines.includes('Privacy')
+  )
+    return 'unknown'
+  return 'not-required'
+}
+
 // A system with no FIPS on file arrives with ceiling null/undefined; treat it as
 // 4 so nothing scores above it and the UI warns on nothing (never breaks).
 // Clamp to the valid 1–4 maturity range too: a stray 0 (a zero serialized in
@@ -90,6 +133,14 @@ export function baselineCeiling(
   return typeof fipsCeiling === 'number' && fipsCeiling >= 1 && fipsCeiling <= 4
     ? fipsCeiling
     : 4
+}
+
+/** The maturity a system is expected to reach, 1-4: Low 2, Moderate 3, High 4, and an HVA 4. */
+export function maturityTargetFor({
+  level,
+  hva,
+}: SystemControlProfile): number {
+  return hva === true ? 4 : CEILING_BY_LEVEL[level]
 }
 
 // The core rule: an option is above baseline when its maturity score exceeds the

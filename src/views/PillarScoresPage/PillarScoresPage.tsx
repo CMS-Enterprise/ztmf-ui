@@ -11,6 +11,7 @@ import { useContextProp } from '../Title/Context'
 import { useResolvedSystem } from '@/hooks/useResolvedSystem'
 import { useSystemAggregates } from '@/utils/scores'
 import { EMPTY_LIST } from '@/utils/emptyList'
+import { controlProfileFor } from '@/views/QuestionnairePage/fipsBaseline'
 import { sortDatacallsByDeadline } from '@/utils/sortDatacallsByDeadline'
 import {
   encodeDatacallSlug,
@@ -179,6 +180,7 @@ export default function PillarScoresPage() {
           currentDatacallName={currentDatacallName}
           previousDatacallName={previousDatacallName}
           datacalls={datacalls}
+          systemProfile={controlProfileFor(system)}
         />
       )}
       <ScoreDiffModal

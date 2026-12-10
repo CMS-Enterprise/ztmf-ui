@@ -1,4 +1,6 @@
 import {
+  controlProfileFor,
+  requirementFor,
   isAboveBaseline,
   baselineCeiling,
   fipsBadgeText,
@@ -155,5 +157,65 @@ describe('fipsBaseline', () => {
         })
       ).toBeNull()
     })
+  })
+})
+
+describe('controlProfileFor', () => {
+  it.each([
+    [
+      { fips: 'Moderate', hva: false },
+      { level: 'Moderate', hva: false },
+    ],
+    [
+      { fips: 'Low', hva: true },
+      { level: 'Low', hva: true },
+    ],
+    [
+      { fips: 'High', hva: null },
+      { level: 'High', hva: null },
+    ],
+    [{ fips: null, hva: true }, null],
+    [{ fips: 'Severe', hva: false }, null],
+    [undefined, null],
+  ])('maps %j to %j', (system, want) => {
+    expect(controlProfileFor(system)).toEqual(want)
+  })
+
+  it("falls back to the Insights payload's level, as the FIPS strip does", () => {
+    expect(
+      controlProfileFor(
+        { fips: null, hva: false },
+        { fips_impact_level: 'Moderate' }
+      )
+    ).toEqual({ level: 'Moderate', hva: false })
+    expect(
+      controlProfileFor(
+        { fips: 'Low', hva: false },
+        { fips_impact_level: 'High' }
+      )
+    ).toEqual({ level: 'Low', hva: false })
+  })
+})
+
+describe('requirementFor', () => {
+  const profile = (
+    level: 'Low' | 'Moderate' | 'High',
+    hva: boolean | null
+  ) => ({
+    level,
+    hva,
+  })
+  it.each([
+    [['Low', 'Moderate', 'High'], profile('High', true), 'required'],
+    [['HVA'], profile('Moderate', true), 'required'],
+    [['HVA'], profile('Moderate', false), 'not-required'],
+    [['HVA'], profile('Moderate', null), 'unknown'],
+    [['High'], profile('Low', null), 'not-required'],
+    [['Privacy'], profile('Low', false), 'unknown'],
+    [['Low', 'Privacy'], profile('Low', false), 'required'],
+    [['Supplemental'], profile('High', true), 'not-required'],
+    [[], profile('High', false), 'not-required'],
+  ] as const)('%j for %j is %s', (baselines, p, want) => {
+    expect(requirementFor(baselines, p)).toBe(want)
   })
 })
