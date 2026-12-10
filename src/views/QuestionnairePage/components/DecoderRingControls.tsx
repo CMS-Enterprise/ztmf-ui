@@ -29,7 +29,7 @@ import {
 const COLLAPSED_COUNT = 16
 
 /**
- * The decoder ring controls mapped to the current question (ztmf-misc#446), as
+ * The decoder ring controls mapped to the current question, as
  * a card of chips in the Questionnaire right rail: a chip per control, and the
  * picked control's details below them. Renders nothing when the API has no
  * decoder ring configured.
@@ -308,7 +308,7 @@ function ControlChip({
         border: '1px solid',
         borderStyle: required ? 'solid' : 'dashed',
         // Next-level chips are filled: gold already means "above baseline"
-        // on the questionnaire (#764), and every other hue marks a tier.
+        // on the questionnaire, and every other hue marks a tier.
         borderColor: !required
           ? colors.border
           : nextLevel

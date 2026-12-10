@@ -1,4 +1,4 @@
-// Non-component logic for DecoderRingControls (ztmf-misc#446), kept apart from
+// Non-component logic for DecoderRingControls, kept apart from
 // the component so fast refresh keeps working.
 import type { QuestionControl, QuestionControls } from '@/types'
 import {
@@ -9,7 +9,7 @@ import {
 
 export const titleCase = (m: string) => m.charAt(0) + m.slice(1).toLowerCase()
 
-// "Baseline" already names the FIPS maturity ceiling on this page (#764), so a
+// "Baseline" already names the FIPS maturity ceiling on this page, so a
 // control's ARS baselines are worded as the systems it is required for.
 // Supplemental (ARS) and Privacy (NIST) are not kinds of system: ARS lists
 // Supplemental controls for tailoring, and NIST's Privacy baseline applies to
@@ -66,7 +66,7 @@ export function nextLevelControls(
   score: number
 ): Set<string> {
   if (!systemProfile) return new Set()
-  const target = maturityTargetFor(systemProfile.level)
+  const target = maturityTargetFor(systemProfile)
   return new Set(
     controls
       // Only what the system surely needs: a control that hinges on PII or an

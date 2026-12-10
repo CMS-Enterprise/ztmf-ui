@@ -80,7 +80,7 @@ export function resolveFipsBaseline(
 }
 
 /**
- * What decides which Decoder Ring controls a system needs (ztmf-misc#446). hva
+ * What decides which Decoder Ring controls a system needs. hva
  * is null when the system record does not say.
  */
 export type SystemControlProfile = {
@@ -135,9 +135,12 @@ export function baselineCeiling(
     : 4
 }
 
-/** The maturity a system's FIPS level expects, 1-4 (misc#137): Low 2, Moderate 3, High 4. */
-export function maturityTargetFor(level: FipsImpactLevel): number {
-  return CEILING_BY_LEVEL[level]
+/** The maturity a system is expected to reach, 1-4: Low 2, Moderate 3, High 4, and an HVA 4. */
+export function maturityTargetFor({
+  level,
+  hva,
+}: SystemControlProfile): number {
+  return hva === true ? 4 : CEILING_BY_LEVEL[level]
 }
 
 // The core rule: an option is above baseline when its maturity score exceeds the

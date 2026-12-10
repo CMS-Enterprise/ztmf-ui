@@ -44,7 +44,7 @@ export interface QuestionBreakdownRow {
   // /scores, whose order is its own, so they are re-sorted on this.
   position: number
   functionName: string
-  // The answered function, for its Decoder Ring controls (ztmf-misc#446).
+  // The answered function, for its Decoder Ring controls.
   functionid: number
   // The answer's 1-4 maturity, before the x1.25 scaling.
   rawScore: number

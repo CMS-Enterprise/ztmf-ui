@@ -377,7 +377,7 @@ function ControlsLegend({
       )}
       {systemProfile && (
         <Typography sx={{ fontSize: 12, color: colors.primary }}>
-          {`Filled: controls tagged for a maturity between the answer and this system's FIPS ${systemProfile.level} target (${TARGET_LABEL[maturityTargetFor(systemProfile.level)]}).`}
+          {`Filled: controls tagged for a maturity between the answer and this system's FIPS ${systemProfile.level}${systemProfile.hva === true ? ' HVA' : ''} target (${TARGET_LABEL[maturityTargetFor(systemProfile)]}).`}
         </Typography>
       )}
     </Box>

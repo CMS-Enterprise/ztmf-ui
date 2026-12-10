@@ -30,6 +30,10 @@ describe('nextLevelControls', () => {
       'ADV',
     ])
   })
+  it('targets Optimal for an HVA, whatever its FIPS level', () => {
+    const lowHva = { level: 'Low' as const, hva: true }
+    expect([...nextLevelControls(controls, lowHva, 2)]).toEqual(['ADV', 'OPT'])
+  })
   it('leaves out controls the system does not need', () => {
     expect(nextLevelControls(controls, moderate, 2).has('ADV-HIGH-ONLY')).toBe(
       false

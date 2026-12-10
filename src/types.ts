@@ -738,7 +738,7 @@ export type ScoreUndoResult = {
   head: ScoreRevisionHead
 }
 
-/** A decoder ring control mapped to a question's ZTMM functions (ztmf-misc#446). */
+/** A decoder ring control mapped to a question's ZTMM functions. */
 export type QuestionControl = {
   controlNumber: string
   oscalId: string | null
