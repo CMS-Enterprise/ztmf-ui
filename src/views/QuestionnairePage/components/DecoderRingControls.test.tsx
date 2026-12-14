@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axiosInstance from '@/axiosConfig'
 import { renderWithQueryClient } from '@/test-utils/renderWithQueryClient'
-import type { QuestionControls } from '@/types'
+import type { QuestionControls, SystemControls } from '@/types'
 import DecoderRingControls from './DecoderRingControls'
 
 jest.mock('@/axiosConfig', () => ({
@@ -13,10 +13,19 @@ jest.mock('@/axiosConfig', () => ({
 const get = axiosInstance.get as jest.Mock
 
 // The API answers for every function in the questionnaire; these tests view 7.
-const respond = ({ notInCatalog, controls, ...catalog }: QuestionControls) =>
+const respond = ({
+  notInCatalog,
+  controls,
+  profile = null,
+  ...catalog
+}: QuestionControls & { profile?: SystemControls['profile'] }) =>
   get.mockResolvedValue({
     data: {
-      data: { ...catalog, functions: { 7: { notInCatalog, controls } } },
+      data: {
+        ...catalog,
+        profile,
+        functions: { 7: { notInCatalog, controls } },
+      },
     },
   })
 
@@ -123,6 +132,7 @@ describe('DecoderRingControls', () => {
 
   it('lists only what the system needs, counting HVA on top of its level', async () => {
     respond({
+      profile: { level: 'Moderate', hva: true, source: 'system' },
       status: 'ok',
       controls: [
         control(1, ['Low', 'Moderate', 'High']),
@@ -131,12 +141,7 @@ describe('DecoderRingControls', () => {
       ],
     })
     renderWithQueryClient(
-      <DecoderRingControls
-        functionId={7}
-        functionIds={[7]}
-        fismaSystemId={1}
-        systemProfile={{ level: 'Moderate', hva: true }}
-      />
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
 
     expect(
@@ -160,15 +165,28 @@ describe('DecoderRingControls', () => {
     expect(screen.getByText('Not required for this system')).toBeInTheDocument()
   })
 
-  it('says so when the system needs none of the mapped controls', async () => {
-    respond({ status: 'ok', controls: [control(3, ['High'])] })
+  it('says when the FIPS level comes from Insights', async () => {
+    respond({
+      status: 'ok',
+      profile: { level: 'Moderate', hva: false, source: 'insights' },
+      controls: [control(1)],
+    })
     renderWithQueryClient(
-      <DecoderRingControls
-        functionId={7}
-        functionIds={[7]}
-        fismaSystemId={1}
-        systemProfile={{ level: 'Low', hva: false }}
-      />
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
+    )
+    expect(
+      await screen.findByText('This system is FIPS Moderate (from Insights)')
+    ).toBeInTheDocument()
+  })
+
+  it('says so when the system needs none of the mapped controls', async () => {
+    respond({
+      profile: { level: 'Low', hva: false, source: 'system' },
+      status: 'ok',
+      controls: [control(3, ['High'])],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
     expect(
       await screen.findByText(
@@ -288,6 +306,7 @@ describe('DecoderRingControls', () => {
       data: {
         data: {
           status: 'ok',
+          profile: { level: 'High', hva: false, source: 'system' },
           functions: {
             7: {
               controls: [{ controlNumber: 'AU-02', title: 'Event Logging' }],
@@ -297,12 +316,7 @@ describe('DecoderRingControls', () => {
       },
     })
     renderWithQueryClient(
-      <DecoderRingControls
-        functionId={7}
-        functionIds={[7]}
-        fismaSystemId={1}
-        systemProfile={{ level: 'High', hva: false }}
-      />
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
     expect(
       await screen.findByText(
@@ -390,6 +404,7 @@ describe('DecoderRingControls', () => {
 
   it("doesn't call a control not required on what ZTMF doesn't record", async () => {
     respond({
+      profile: { level: 'Low', hva: null, source: 'system' },
       status: 'ok',
       controls: [
         control(1, ['HVA']),
@@ -398,12 +413,7 @@ describe('DecoderRingControls', () => {
       ],
     })
     renderWithQueryClient(
-      <DecoderRingControls
-        functionId={7}
-        functionIds={[7]}
-        fismaSystemId={1}
-        systemProfile={{ level: 'Low', hva: null }}
-      />
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
     // HVA-only and Privacy-only stay listed; only the High control is set aside.
     await userEvent.click(await chip('AC-01 Control 1'))
@@ -484,17 +494,13 @@ describe('DecoderRingControls', () => {
 
   it('exports the listed controls from Decoder Ring, following the toggle', async () => {
     respond({
+      profile: { level: 'Low', hva: false, source: 'system' },
       status: 'ok',
       publicUrl: 'http://dr.test',
       controls: [control(1, ['Low']), control(3, ['High'])],
     })
     renderWithQueryClient(
-      <DecoderRingControls
-        functionId={7}
-        functionIds={[7]}
-        fismaSystemId={1}
-        systemProfile={{ level: 'Low', hva: false }}
-      />
+      <DecoderRingControls functionId={7} functionIds={[7]} fismaSystemId={1} />
     )
 
     await openExport()
@@ -565,18 +571,17 @@ describe('DecoderRingControls', () => {
       data: {
         data: {
           status: 'ok',
+          profile: { level: 'Low', hva: false, source: 'system' },
           publicUrl: 'http://dr.test',
           functions: { 7: { controls }, 8: { controls } },
         },
       },
     })
-    const profile = { level: 'Low', hva: false } as const
     const { rerender } = renderWithQueryClient(
       <DecoderRingControls
         functionId={7}
         functionIds={[7, 8]}
         fismaSystemId={1}
-        systemProfile={profile}
       />
     )
     await userEvent.click(
@@ -595,7 +600,6 @@ describe('DecoderRingControls', () => {
         functionId={8}
         functionIds={[7, 8]}
         fismaSystemId={1}
-        systemProfile={profile}
       />
     )
     expect(

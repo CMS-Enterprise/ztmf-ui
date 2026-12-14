@@ -47,7 +47,7 @@ import {
   type ConfirmSummaryEntry,
 } from './confirmState'
 import ConfirmSummaryDialog from './ConfirmSummaryDialog'
-import { controlProfileFor, resolveFipsBaseline } from './fipsBaseline'
+import { resolveFipsBaseline } from './fipsBaseline'
 import {
   buildInsightJustification,
   priorResponseFor,
@@ -445,13 +445,6 @@ export default function QuestionnarePage() {
   const fipsBaseline = insightsPending
     ? null
     : resolveFipsBaseline(
-        systemInfo,
-        showCmsInsights ? currentInsight : undefined
-      )
-  // The FIPS level and HVA flag the Decoder Ring controls are marked against.
-  const systemProfile = insightsPending
-    ? null
-    : controlProfileFor(
         systemInfo,
         showCmsInsights ? currentInsight : undefined
       )
@@ -1362,7 +1355,6 @@ export default function QuestionnarePage() {
           }}
           fismaSystemId={system}
           functionIds={allFunctionIds}
-          systemProfile={systemProfile}
         />
       </Box>
       <ConfirmDialog

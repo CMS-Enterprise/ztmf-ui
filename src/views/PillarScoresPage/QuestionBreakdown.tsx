@@ -28,10 +28,7 @@ import {
 import { isAuthHandled, notify } from '@/utils/notify'
 import { ERROR_MESSAGES } from '@/constants'
 import type { SystemControls } from '@/types'
-import {
-  maturityTargetFor,
-  type SystemControlProfile,
-} from '@/views/QuestionnairePage/fipsBaseline'
+import { maturityTargetFor } from '@/views/QuestionnairePage/fipsBaseline'
 import {
   ControlChips,
   DecoderRingSource,
@@ -56,8 +53,6 @@ export type QuestionBreakdownProps = {
   fismasystemid: number
   /** Datacall the per-question scores are pulled from. */
   datacallid: number
-  /** The system's FIPS level and HVA flag, for its Decoder Ring controls; null if unknown. */
-  systemProfile?: SystemControlProfile | null
 }
 
 /**
@@ -76,7 +71,6 @@ export type QuestionBreakdownProps = {
 export default function QuestionBreakdown({
   fismasystemid,
   datacallid,
-  systemProfile = null,
 }: QuestionBreakdownProps) {
   const { rows, loading, pillarOptions } = useQuestionBreakdown(
     fismasystemid,
@@ -84,6 +78,8 @@ export default function QuestionBreakdown({
   )
   const functionIds = useMemo(() => rows.map((r) => r.functionid), [rows])
   const { data: controls } = useSystemControls(fismasystemid, functionIds)
+  // The API resolves the level, so every page marks the same controls.
+  const systemProfile = controls?.profile ?? null
   // No column at all unless the API can read Decoder Ring (or serves its last copy).
   const showControls = hasDecoderRing(controls)
   const anyControls =
@@ -126,9 +122,7 @@ export default function QuestionBreakdown({
               ? 'Loading...'
               : `${rows.length} ${rows.length === 1 ? 'question' : 'questions'}`}
           </Typography>
-          {showControls && (
-            <ControlsLegend controls={controls} systemProfile={systemProfile} />
-          )}
+          {showControls && <ControlsLegend controls={controls} />}
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {/* The export is built from Decoder Ring, so only while it answers. */}
@@ -358,13 +352,8 @@ function ExportControlsButton({
 }
 
 /** The column's catalog and what a filled chip means, under the card title. */
-function ControlsLegend({
-  controls,
-  systemProfile,
-}: {
-  controls: SystemControls
-  systemProfile: SystemControlProfile | null
-}) {
+function ControlsLegend({ controls }: { controls: SystemControls }) {
+  const systemProfile = controls.profile
   return (
     <Box sx={{ mt: 0.5 }}>
       {controls.catalogLabel && (
@@ -377,7 +366,7 @@ function ControlsLegend({
       )}
       {systemProfile && (
         <Typography sx={{ fontSize: 12, color: colors.primary }}>
-          {`Filled: controls tagged for a maturity between the answer and this system's FIPS ${systemProfile.level}${systemProfile.hva === true ? ' HVA' : ''} target (${TARGET_LABEL[maturityTargetFor(systemProfile)]}).`}
+          {`Filled: controls tagged for a maturity between the answer and this system's FIPS ${systemProfile.level}${systemProfile.hva === true ? ' HVA' : ''} target (${TARGET_LABEL[maturityTargetFor(systemProfile)]})${systemProfile.source === 'insights' ? ', with the FIPS level from Insights' : ''}.`}
         </Typography>
       )}
     </Box>

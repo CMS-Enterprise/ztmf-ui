@@ -782,4 +782,10 @@ export type SystemControls = {
     string,
     { notInCatalog?: boolean; controls: QuestionControl[] }
   >
+  /** What the controls are marked against: the system record's FIPS level, else Insights'. */
+  profile?: {
+    level: 'Low' | 'Moderate' | 'High'
+    hva: boolean | null
+    source: 'system' | 'insights'
+  } | null
 }

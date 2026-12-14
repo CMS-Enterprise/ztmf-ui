@@ -88,19 +88,6 @@ export type SystemControlProfile = {
   hva: boolean | null
 }
 
-// The level falls back to the Insights payload as resolveFipsBaseline's does,
-// so the card and the strip agree. Null without a level: nothing is marked.
-export function controlProfileFor(
-  system: { fips?: string | null; hva?: boolean | null } | null | undefined,
-  insight?: { fips_impact_level?: unknown } | null
-): SystemControlProfile | null {
-  const level =
-    asImpactLevel(system?.fips) ?? asImpactLevel(insight?.fips_impact_level)
-  return level
-    ? { level, hva: typeof system?.hva === 'boolean' ? system.hva : null }
-    : null
-}
-
 /**
  * Whether a system needs a control: its FIPS level's controls, plus the HVA ones
  * for an HVA (ARS's HVA column adds to a level rather than replacing it).

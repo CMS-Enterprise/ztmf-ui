@@ -13,7 +13,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { colors, fonts } from '@/theme/tokens'
 import Card from '@/components/ui/Card'
 import { hasDecoderRing, useSystemControls } from '@/utils/functionControls'
-import type { QuestionControl, QuestionControls } from '@/types'
+import type { QuestionControl, QuestionControls, SystemControls } from '@/types'
 import { requirementFor, type SystemControlProfile } from '../fipsBaseline'
 import {
   controlsStatusNote,
@@ -39,22 +39,20 @@ const COLLAPSED_COUNT = 16
  * questionnaire, read in one request so moving between questions needs none.
  * @param {number} props.fismaSystemId - The system answering; its OpDiv picks
  * the catalog (CMS ARS or NIST SP 800-53).
- * @param {SystemControlProfile | null} props.systemProfile - The system's FIPS
- * level and HVA flag; controls it does not need are marked. Null when unknown.
  * @returns {JSX.Element | null} The controls section.
  */
 export default function DecoderRingControls({
   functionId,
   functionIds,
   fismaSystemId,
-  systemProfile = null,
 }: {
   functionId: number | undefined
   functionIds: readonly number[]
   fismaSystemId?: number
-  systemProfile?: SystemControlProfile | null
 }) {
   const { data: system } = useSystemControls(fismaSystemId, functionIds)
+  // The API resolves the level, so every page marks the same controls.
+  const systemProfile = system?.profile ?? null
   // Per question: moving to the next one hides the not-required controls again.
   const [showAllFor, setShowAllFor] = useState<number>()
 
@@ -465,12 +463,12 @@ export function DecoderRingSource({ catalogLabel }: { catalogLabel: string }) {
 function SystemLine({
   systemProfile,
 }: {
-  systemProfile: SystemControlProfile | null
+  systemProfile: NonNullable<SystemControls['profile']> | null
 }) {
   if (!systemProfile) return null
   return (
     <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
-      {`This system is FIPS ${systemProfile.level}${systemProfile.hva ? ' and an HVA' : ''}`}
+      {`This system is FIPS ${systemProfile.level}${systemProfile.hva ? ' and an HVA' : ''}${systemProfile.source === 'insights' ? ' (from Insights)' : ''}`}
     </Typography>
   )
 }

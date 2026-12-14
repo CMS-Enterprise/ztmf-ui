@@ -64,6 +64,7 @@ describe('QuestionBreakdown related controls', () => {
         data: {
           status: 'ok',
           catalogLabel: 'CMS ARS 5.2',
+          profile: { level: 'Moderate', hva: false, source: 'system' },
           functions: {
             '517': {
               controls: [
@@ -77,11 +78,7 @@ describe('QuestionBreakdown related controls', () => {
       },
     })
     renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={{ level: 'Moderate', hva: false }}
-      />
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
     )
 
     const toggle = await screen.findByRole('button', {
@@ -109,6 +106,24 @@ describe('QuestionBreakdown related controls', () => {
     ).toBeInTheDocument()
   })
 
+  it('says when the FIPS level comes from Insights', async () => {
+    get.mockResolvedValue({
+      data: {
+        data: {
+          status: 'ok',
+          profile: { level: 'Low', hva: null, source: 'insights' },
+          functions: { '517': { controls: [control('AC-02', ['INITIAL'])] } },
+        },
+      },
+    })
+    renderWithQueryClient(
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
+    )
+    expect(
+      await screen.findByText(/with the FIPS level from Insights\.$/)
+    ).toBeInTheDocument()
+  })
+
   it.each(['disabled', 'unavailable'])(
     'adds no column where decoder ring is %s',
     async (status) => {
@@ -122,11 +137,7 @@ describe('QuestionBreakdown related controls', () => {
         },
       })
       renderWithQueryClient(
-        <QuestionBreakdown
-          fismasystemid={3}
-          datacallid={9}
-          systemProfile={null}
-        />
+        <QuestionBreakdown fismasystemid={3} datacallid={9} />
       )
       expect(await screen.findByText('AccessManagement')).toBeInTheDocument()
       await waitFor(() => expect(get).toHaveBeenCalled())
@@ -159,11 +170,7 @@ describe('QuestionBreakdown related controls', () => {
       )
     )
     renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={null}
-      />
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
     )
 
     await userEvent.click(await exportButton())
@@ -183,11 +190,7 @@ describe('QuestionBreakdown related controls', () => {
       )
     )
     renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={null}
-      />
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
     )
 
     await userEvent.click(
@@ -221,11 +224,7 @@ describe('QuestionBreakdown related controls', () => {
         : Promise.resolve(controlsAre('ok'))
     )
     renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={null}
-      />
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
     )
 
     await userEvent.click(await exportButton())
@@ -239,11 +238,7 @@ describe('QuestionBreakdown related controls', () => {
   it("offers no export while Decoder Ring isn't responding", async () => {
     get.mockResolvedValue(controlsAre('stale'))
     renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={null}
-      />
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
     )
     expect(await screen.findByText('Related controls')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^1 control/ }))
@@ -263,11 +258,7 @@ describe('QuestionBreakdown related controls', () => {
       },
     })
     renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={null}
-      />
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
     )
     expect(await screen.findByText('None mapped')).toBeInTheDocument()
     expect(
@@ -278,11 +269,7 @@ describe('QuestionBreakdown related controls', () => {
   it('closes an open row once Decoder Ring stops answering', async () => {
     get.mockResolvedValue(controlsAre('ok'))
     const { queryClient } = renderWithQueryClient(
-      <QuestionBreakdown
-        fismasystemid={3}
-        datacallid={9}
-        systemProfile={null}
-      />
+      <QuestionBreakdown fismasystemid={3} datacallid={9} />
     )
     await userEvent.click(
       await screen.findByRole('button', { name: /^1 control/ })

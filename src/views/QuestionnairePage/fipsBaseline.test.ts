@@ -1,5 +1,4 @@
 import {
-  controlProfileFor,
   requirementFor,
   isAboveBaseline,
   baselineCeiling,
@@ -157,43 +156,6 @@ describe('fipsBaseline', () => {
         })
       ).toBeNull()
     })
-  })
-})
-
-describe('controlProfileFor', () => {
-  it.each([
-    [
-      { fips: 'Moderate', hva: false },
-      { level: 'Moderate', hva: false },
-    ],
-    [
-      { fips: 'Low', hva: true },
-      { level: 'Low', hva: true },
-    ],
-    [
-      { fips: 'High', hva: null },
-      { level: 'High', hva: null },
-    ],
-    [{ fips: null, hva: true }, null],
-    [{ fips: 'Severe', hva: false }, null],
-    [undefined, null],
-  ])('maps %j to %j', (system, want) => {
-    expect(controlProfileFor(system)).toEqual(want)
-  })
-
-  it("falls back to the Insights payload's level, as the FIPS strip does", () => {
-    expect(
-      controlProfileFor(
-        { fips: null, hva: false },
-        { fips_impact_level: 'Moderate' }
-      )
-    ).toEqual({ level: 'Moderate', hva: false })
-    expect(
-      controlProfileFor(
-        { fips: 'Low', hva: false },
-        { fips_impact_level: 'High' }
-      )
-    ).toEqual({ level: 'Low', hva: false })
   })
 })
 

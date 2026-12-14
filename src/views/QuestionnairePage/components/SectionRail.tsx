@@ -9,7 +9,6 @@ import Card from '@/components/ui/Card'
 import CisaReferenceCard from './CisaReferenceCard'
 import DecoderRingControls from './DecoderRingControls'
 import { addSpace, type Category } from '../helpers'
-import type { SystemControlProfile } from '../fipsBaseline'
 
 /** Props for {@link SectionRail}. */
 export type SectionRailProps = {
@@ -32,8 +31,6 @@ export type SectionRailProps = {
   fismaSystemId?: number
   /** Every functionid in the questionnaire, for the controls card's one request. */
   functionIds?: readonly number[]
-  /** The system's FIPS level and HVA flag, to mark controls it does not need; null if unknown. */
-  systemProfile?: SystemControlProfile | null
 }
 
 /**
@@ -54,7 +51,6 @@ export default function SectionRail({
   onFunctionClick,
   fismaSystemId,
   functionIds = [],
-  systemProfile = null,
 }: SectionRailProps) {
   if (!category) {
     return (
@@ -224,7 +220,6 @@ export default function SectionRail({
         }
         functionIds={functionIds}
         fismaSystemId={fismaSystemId}
-        systemProfile={systemProfile}
       />
       <CisaReferenceCard />
     </Box>
