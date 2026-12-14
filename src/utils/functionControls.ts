@@ -59,9 +59,10 @@ export async function fetchSystemControls(
 
 /**
  * Reads several of a system's functions' controls at once, for the
- * questionnaire's controls card and the Pillar Scores breakdown. Refetched on
- * every open and on refocus, so a change in decoder ring shows on a refresh
- * within seconds; the API revalidates with decoder ring at most every 15 seconds.
+ * questionnaire's controls card and the Pillar Scores breakdown. While decoder
+ * ring answers, refetched on every open and on refocus, so a change there shows
+ * on a refresh within seconds; the API revalidates at most every 15 seconds.
+ * Otherwise (off, unavailable or an error) refocus leaves it alone.
  * @param systemId - The system; its OpDiv picks the catalog.
  * @param functionIds - The functions to read; nothing is read while empty.
  */
@@ -74,8 +75,8 @@ export function useSystemControls(
     queryFn: ({ signal }) =>
       fetchSystemControls(systemId!, functionIds, signal),
     enabled: systemId !== undefined && functionIds.length > 0,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    staleTime: (q) => (hasDecoderRing(q.state.data) ? 0 : 5 * 60_000),
+    refetchOnWindowFocus: (q) => hasDecoderRing(q.state.data),
     meta: { suppressErrorNotification: true },
   })
 }

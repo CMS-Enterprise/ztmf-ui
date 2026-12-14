@@ -180,7 +180,8 @@ export function ControlChips({
   const hiddenCount = controls.length - needed.length
   const listed = showAll ? controls : needed
   const shown = expanded ? listed : listed.slice(0, COLLAPSED_COUNT)
-  const selected = controls.find((c) => c.controlNumber === picked)
+  // Only a chip on screen keeps its details open.
+  const selected = shown.find((c) => c.controlNumber === picked)
   return (
     <>
       {needed.length === 0 && !showAll && (

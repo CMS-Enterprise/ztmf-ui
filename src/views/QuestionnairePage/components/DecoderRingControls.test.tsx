@@ -163,6 +163,16 @@ describe('DecoderRingControls', () => {
       await chip('AC-03 Control 3, not required for this system')
     )
     expect(screen.getByText('Not required for this system')).toBeInTheDocument()
+
+    // Hiding the picked chip closes its details too.
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Hide controls not required for this system',
+      })
+    )
+    expect(
+      screen.queryByText('Not required for this system')
+    ).not.toBeInTheDocument()
   })
 
   it('says when the FIPS level comes from Insights', async () => {
