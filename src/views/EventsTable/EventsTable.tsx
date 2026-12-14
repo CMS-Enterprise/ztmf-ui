@@ -317,13 +317,14 @@ export default function EventsTable() {
         >
           {/* Filter toolbar inside the card, right-aligned like the Users /
             OpDivs toolbars; each control carries an aria-label instead of a
-            floating label, and wraps when the row runs out of width. */}
+            floating label. It wraps when the row runs out of width, and the
+            wrapped lines start on the left below md. */}
           <Box
             sx={{
               display: 'flex',
               flexWrap: 'wrap',
               alignItems: 'center',
-              justifyContent: 'flex-end',
+              justifyContent: { xs: 'flex-start', md: 'flex-end' },
               gap: 1.5,
               px: 2.25,
               py: 1.5,

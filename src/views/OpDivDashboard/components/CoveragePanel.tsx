@@ -15,6 +15,7 @@
  */
 import Box from '@mui/material/Box'
 import Link from '@mui/material/Link'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { Link as RouterLink } from 'react-router-dom'
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined'
@@ -244,31 +245,37 @@ export default function CoveragePanel({
                       minWidth: 0,
                     }}
                   >
+                    {/* Long names and emails are cut off with an ellipsis
+                        on a narrow window, so each line shows its full text
+                        on hover. */}
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography
-                        sx={{
-                          fontSize: 13,
-                          fontWeight: 600,
-                          color: colors.ink,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                        title={user.email}
-                      >
-                        {user.fullname || user.email}
-                      </Typography>
-                      <Typography
-                        sx={{
-                          fontSize: 11,
-                          color: colors.neutral500,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {user.email}
-                      </Typography>
+                      <Tooltip title={user.fullname || user.email}>
+                        <Typography
+                          sx={{
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: colors.ink,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {user.fullname || user.email}
+                        </Typography>
+                      </Tooltip>
+                      <Tooltip title={user.email}>
+                        <Typography
+                          sx={{
+                            fontSize: 11,
+                            color: colors.neutral500,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {user.email}
+                        </Typography>
+                      </Tooltip>
                     </Box>
                     {/* Role rides beside the name so the list answers "who do
                         I ask" and "can they actually do it" together. */}

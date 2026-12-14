@@ -383,7 +383,6 @@ export default function Title() {
             px: { xs: 2, sm: 4 },
             height: 60,
             borderBottom: `1px solid ${colors.neutral200}`,
-            minWidth: 800,
           }}
         >
           {/* left: ZTMF mark + primary nav */}
@@ -606,7 +605,6 @@ export default function Title() {
           maxWidth={false}
           sx={{
             px: { xs: 2, sm: 4 },
-            minWidth: 800,
             // Fill the shell column so the CMS footer sits at the bottom of
             // short pages; taller content pushes it down (document scroll).
             flex: 1,
@@ -619,7 +617,6 @@ export default function Title() {
           maxWidth={false}
           sx={{
             px: { xs: 2, sm: 4 },
-            minWidth: 800,
             flex: 1,
           }}
         >
@@ -636,7 +633,6 @@ export default function Title() {
           tabIndex={-1}
           sx={{
             backgroundColor: colors.neutral50,
-            minWidth: 800,
             outline: 'none',
             px: { xs: 2, sm: 4 },
           }}

@@ -276,3 +276,71 @@ describe('UserTable pagination', () => {
     ).toHaveTextContent('25')
   })
 })
+
+describe('UserTable pinned actions column', () => {
+  // jsdom does no layout, so every rect reads as 0. Fake the rects: the
+  // actions header and body cells start at x = 800 and every other header
+  // ends at `otherRight`. Other elements keep the real rect.
+  const realRect = Element.prototype.getBoundingClientRect
+
+  function placeHeaders(otherRight: number) {
+    jest
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        const isActions = this.getAttribute('data-field') === 'actions'
+        if (
+          this.classList.contains('MuiDataGrid-columnHeader') ||
+          (isActions && this.classList.contains('MuiDataGrid-cell'))
+        ) {
+          const left = isActions ? 800 : 0
+          const right = isActions ? 900 : otherRight
+          return {
+            left,
+            right,
+            x: left,
+            y: 0,
+            top: 0,
+            bottom: 40,
+            width: right - left,
+            height: 40,
+            toJSON: () => ({}),
+          } as DOMRect
+        }
+        return realRect.call(this)
+      })
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  const gridRoot = () => {
+    const root = document.querySelector('.MuiDataGrid-root')
+    if (!root) throw new Error('grid root not rendered')
+    return root
+  }
+
+  test('renders the actions header so it can stay pinned', async () => {
+    renderWithProviders(<UserTable />)
+    await screen.findByText('Leia Organa')
+    expect(
+      document.querySelector('.MuiDataGrid-columnHeader[data-field="actions"]')
+    ).toBeInTheDocument()
+  })
+
+  test('marks the grid when a column sits under the actions column', async () => {
+    placeHeaders(1000)
+    renderWithProviders(<UserTable />)
+    await screen.findByText('Leia Organa')
+    await waitFor(() => expect(gridRoot()).toHaveClass('has-more-right'))
+  })
+
+  test('leaves the grid unmarked when every column ends before it', async () => {
+    placeHeaders(800)
+    renderWithProviders(<UserTable />)
+    await screen.findByText('Leia Organa')
+    // Give the hook's animation frame time to run before checking.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(gridRoot()).not.toHaveClass('has-more-right')
+  })
+})
