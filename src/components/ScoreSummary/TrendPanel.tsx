@@ -255,27 +255,31 @@ export default function TrendPanel({
       info={TREND_INFO}
       headingLevel={headingLevel}
     >
-      {/* Every plotted point as text; the chart stays its own recharts keyboard widget. */}
-      <Box component="table" sx={visuallyHidden}>
-        <caption>
-          {`Average Zero Trust score for ${scopeNoun} across ${points.length} data calls, from ${points[0].label} to ${points[points.length - 1].label}`}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Data call</th>
-            <th scope="col">Average score</th>
-            <th scope="col">Systems scored</th>
-          </tr>
-        </thead>
-        <tbody>
-          {points.map((p) => (
-            <tr key={p.datacallid}>
-              <th scope="row">{p.label}</th>
-              <td>{p.avg !== null ? p.avg.toFixed(2) : 'No score'}</td>
-              <td>{p.n}</td>
+      {/* Every plotted point as text; the chart stays its own recharts keyboard widget.
+          The hiding sits on a wrapper div because a table ignores the 1px
+          width and would still stretch the page sideways on narrow windows. */}
+      <Box sx={visuallyHidden}>
+        <table>
+          <caption>
+            {`Average Zero Trust score for ${scopeNoun} across ${points.length} data calls, from ${points[0].label} to ${points[points.length - 1].label}`}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Data call</th>
+              <th scope="col">Average score</th>
+              <th scope="col">Systems scored</th>
             </tr>
-          ))}
-        </tbody>
+          </thead>
+          <tbody>
+            {points.map((p) => (
+              <tr key={p.datacallid}>
+                <th scope="row">{p.label}</th>
+                <td>{p.avg !== null ? p.avg.toFixed(2) : 'No score'}</td>
+                <td>{p.n}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </Box>
       <Box
         sx={{

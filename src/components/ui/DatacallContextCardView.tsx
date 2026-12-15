@@ -167,8 +167,10 @@ export default function DatacallContextCardView({
         minHeight: 56,
         boxSizing: 'border-box',
         display: 'flex',
+        flexWrap: 'wrap',
         alignItems: 'center',
-        gap: 2,
+        columnGap: 2,
+        rowGap: 1,
       }}
     >
       <Typography

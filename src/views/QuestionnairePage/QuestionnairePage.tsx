@@ -1200,7 +1200,12 @@ export default function QuestionnarePage() {
         title={
           <Box
             component="span"
-            sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 1 }}
+            sx={{
+              display: 'inline-flex',
+              flexWrap: 'wrap',
+              alignItems: 'baseline',
+              columnGap: 1,
+            }}
           >
             <Box component="span" sx={{ color: colors.ink }}>
               {systemName}
@@ -1252,9 +1257,12 @@ export default function QuestionnarePage() {
       <Box
         sx={{
           display: 'grid',
+          // Three columns need about 1280px. Between 900 and 1280 the side
+          // cards move under the question so the card keeps a readable width.
           gridTemplateColumns: {
             xs: '1fr',
-            md: '220px 1fr 260px',
+            md: '220px 1fr',
+            lg: '220px 1fr 260px',
           },
           gap: 1.75,
           alignItems: 'flex-start',
@@ -1345,17 +1353,19 @@ export default function QuestionnarePage() {
           onPrevious={handlePreviousClick}
           onNext={handleNextClick}
         />
-        <SectionRail
-          category={currentCategory}
-          selectedIndex={selectedIndex}
-          answeredFunctionIds={answeredFunctionIds}
-          carryStateFor={carryStateFor}
-          onFunctionClick={(fn) => {
-            if (currentCategory) navigateToFunction(currentCategory.name, fn)
-          }}
-          fismaSystemId={system}
-          functionIds={allFunctionIds}
-        />
+        <Box sx={{ gridColumn: { md: 2, lg: 'auto' }, minWidth: 0 }}>
+          <SectionRail
+            category={currentCategory}
+            selectedIndex={selectedIndex}
+            answeredFunctionIds={answeredFunctionIds}
+            carryStateFor={carryStateFor}
+            onFunctionClick={(fn) => {
+              if (currentCategory) navigateToFunction(currentCategory.name, fn)
+            }}
+            fismaSystemId={system}
+            functionIds={allFunctionIds}
+          />
+        </Box>
       </Box>
       <ConfirmDialog
         confirmationText={CONFIRMATION_MESSAGE_QUESTION}
