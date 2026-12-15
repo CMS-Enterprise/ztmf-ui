@@ -129,6 +129,7 @@ export default function PillarScoresContent({
       />
       <PillarGrid latestScore={latestScore} previousScore={previousScore} />
       <QuestionBreakdown
+        key={`${fismasystemid}-${latestScore.datacallid}`}
         fismasystemid={fismasystemid}
         datacallid={latestScore.datacallid}
       />

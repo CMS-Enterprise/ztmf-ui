@@ -44,6 +44,12 @@ export interface QuestionBreakdownRow {
   // /scores, whose order is its own, so they are re-sorted on this.
   position: number
   functionName: string
+  // The answered function, for its Decoder Ring controls.
+  functionid: number
+  // The answer's 1-4 maturity, before the x1.25 scaling.
+  rawScore: number
+  // False when the score has no option score; rawScore then reads as 1.
+  answered: boolean
   displayScore: number
   tier: ScoreTier
 }
@@ -162,6 +168,9 @@ export function useQuestionBreakdown(
         pillar: q.pillar,
         position: q.position,
         functionName: q.functionName,
+        functionid: fid,
+        rawScore,
+        answered: s.functionoption?.score != null,
         displayScore,
         tier: tierForScore(displayScore),
       })

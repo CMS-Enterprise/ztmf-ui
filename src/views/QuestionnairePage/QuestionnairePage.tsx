@@ -488,6 +488,11 @@ export default function QuestionnarePage() {
   // historical rows are legitimately not_started forever. Read-only sessions
   // see the badges but never the Confirm button.
   const isOpenCall = !isPastDeadline
+  // Every question's function, for the controls card's one request.
+  const allFunctionIds = React.useMemo(
+    () => categories.flatMap((c) => c.steps.map((s) => s.function.functionid)),
+    [categories]
+  )
   const scoreByFunction = React.useMemo(
     () => buildScoreByFunction(questionScores),
     [questionScores]
@@ -1357,6 +1362,8 @@ export default function QuestionnarePage() {
             onFunctionClick={(fn) => {
               if (currentCategory) navigateToFunction(currentCategory.name, fn)
             }}
+            fismaSystemId={system}
+            functionIds={allFunctionIds}
           />
         </Box>
       </Box>

@@ -7,6 +7,7 @@ import { colors, fonts, radius, status } from '@/theme/tokens'
 import type { FismaQuestion } from '@/types'
 import Card from '@/components/ui/Card'
 import CisaReferenceCard from './CisaReferenceCard'
+import DecoderRingControls from './DecoderRingControls'
 import { addSpace, type Category } from '../helpers'
 
 /** Props for {@link SectionRail}. */
@@ -26,12 +27,17 @@ export type SectionRailProps = {
   carryStateFor?: (functionid: number) => 'none' | 'unconfirmed' | 'updated'
   /** Fired when the user picks a question in the section list. */
   onFunctionClick: (fn: FismaQuestion) => void
+  /** The system answering, whose OpDiv picks the controls' catalog. */
+  fismaSystemId?: number
+  /** Every functionid in the questionnaire, for the controls card's one request. */
+  functionIds?: readonly number[]
 }
 
 /**
  * Right rail of the Questionnaire page. Hosts the section's progress bar
  * (X of Y answered), the per-question list with an answer-state icon next
- * to each one, and the {@link CisaReferenceCard} below as a contextual
+ * to each one, the current question's {@link DecoderRingControls}, and
+ * the {@link CisaReferenceCard} below as a contextual
  * reference for scoring. When no category is loaded yet, renders a quiet
  * "Loading section..." card so the rail's slot doesn't collapse mid-load.
  * @param {SectionRailProps} props - Component props.
@@ -43,6 +49,8 @@ export default function SectionRail({
   answeredFunctionIds,
   carryStateFor,
   onFunctionClick,
+  fismaSystemId,
+  functionIds = [],
 }: SectionRailProps) {
   if (!category) {
     return (
@@ -204,6 +212,15 @@ export default function SectionRail({
           </Typography>
         )}
       </Card>
+      <DecoderRingControls
+        functionId={
+          category.steps.some((s) => s.function.functionid === selectedIndex)
+            ? selectedIndex
+            : undefined
+        }
+        functionIds={functionIds}
+        fismaSystemId={fismaSystemId}
+      />
       <CisaReferenceCard />
     </Box>
   )

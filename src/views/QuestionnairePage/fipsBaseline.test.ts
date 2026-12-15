@@ -1,4 +1,5 @@
 import {
+  requirementFor,
   isAboveBaseline,
   baselineCeiling,
   fipsBadgeText,
@@ -155,5 +156,28 @@ describe('fipsBaseline', () => {
         })
       ).toBeNull()
     })
+  })
+})
+
+describe('requirementFor', () => {
+  const profile = (
+    level: 'Low' | 'Moderate' | 'High',
+    hva: boolean | null
+  ) => ({
+    level,
+    hva,
+  })
+  it.each([
+    [['Low', 'Moderate', 'High'], profile('High', true), 'required'],
+    [['HVA'], profile('Moderate', true), 'required'],
+    [['HVA'], profile('Moderate', false), 'not-required'],
+    [['HVA'], profile('Moderate', null), 'unknown'],
+    [['High'], profile('Low', null), 'not-required'],
+    [['Privacy'], profile('Low', false), 'unknown'],
+    [['Low', 'Privacy'], profile('Low', false), 'required'],
+    [['Supplemental'], profile('High', true), 'not-required'],
+    [[], profile('High', false), 'not-required'],
+  ] as const)('%j for %j is %s', (baselines, p, want) => {
+    expect(requirementFor(baselines, p)).toBe(want)
   })
 })
