@@ -55,13 +55,13 @@ const scores = (...rows: QuestionScores[]): QuestionScoreMap =>
 
 const build = (
   questionScores: QuestionScoreMap,
-  { isOpenCall = true, selectedFunctionId = 1 } = {}
+  { confirmable = true, selectedFunctionId = 1 } = {}
 ) =>
   buildQuestionProgress({
     categories,
     questionScores,
     scoreByFunction: buildScoreByFunction(questionScores),
-    isOpenCall,
+    confirmable,
     selectedFunctionId,
   })
 
@@ -82,7 +82,7 @@ describe('buildQuestionProgress', () => {
 
   it('counts any row as answered on a closed call', () => {
     const p = build(scores(row(1, 'not_started'), row(3, 'done')), {
-      isOpenCall: false,
+      confirmable: false,
     })
     expect(p.answeredCountInCategory(devices)).toBe(1)
     expect(p.answeredCountInCategory(identity)).toBe(1)
@@ -111,7 +111,7 @@ describe('buildQuestionProgress', () => {
       categories: [],
       questionScores: {},
       scoreByFunction: {},
-      isOpenCall: true,
+      confirmable: true,
       selectedFunctionId: 1,
     })
     expect(p.totalQuestions).toBe(0)
@@ -128,7 +128,7 @@ describe('buildQuestionProgress', () => {
   })
 
   it('has nothing to confirm on a closed call', () => {
-    const p = build(scores(row(1, 'not_started')), { isOpenCall: false })
+    const p = build(scores(row(1, 'not_started')), { confirmable: false })
     expect(p.toConfirmCountInCategory(devices)).toBe(0)
     expect(p.carryStateFor(1)).toBe('none')
   })

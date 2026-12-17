@@ -16,7 +16,7 @@ type Args = Parameters<typeof buildQuestionCardState>[0]
  */
 const base: Args = {
   isReadOnly: false,
-  isOpenCall: true,
+  confirmable: true,
   insightsPending: false,
   hasJustificationContext: false,
   hasPriorResponse: false,
@@ -175,7 +175,7 @@ describe('buildQuestionCardState', () => {
 
     it('offers Undo on a closed call, where there is no carried-forward state', () => {
       expect(
-        build({ isOpenCall: false, carryState: 'none', headUndoable: true })
+        build({ confirmable: false, carryState: 'none', headUndoable: true })
           .carryForward.showUndo
       ).toBe(true)
     })
@@ -269,13 +269,13 @@ describe('buildQuestionCardState', () => {
     })
 
     it('drops the hint on the last question of a closed call, which wraps instead', () => {
-      const { nav } = build({ selectedFunctionId: 3, isOpenCall: false })
+      const { nav } = build({ selectedFunctionId: 3, confirmable: false })
       expect(nav.nextLabel).toBe('Complete')
       expect(nav.navHint).toBe('')
     })
 
     it('keeps the Next hint in the middle of a closed call', () => {
-      expect(build({ isOpenCall: false }).nav.navHint).toBe(NEXT_HINT_MSG)
+      expect(build({ confirmable: false }).nav.navHint).toBe(NEXT_HINT_MSG)
     })
 
     it('drops the hint on a read-only session', () => {

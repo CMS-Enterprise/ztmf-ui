@@ -37,16 +37,16 @@ export type QuestionProgress = {
  * Plain function, not a hook: the page calls it below its early returns.
  * The pillar list is short (< 10), so recomputing it each render is cheap.
  *
- * Completion takes more than an answer row on an open call: a
+ * Completion takes more than an answer row while answers can be confirmed: a
  * carried-forward `not_started` row stays incomplete until it is confirmed or
- * edited. Closed calls and responses without a status keep the old
+ * edited. Other closed calls and responses without a status keep the old
  * row-presence rule (see isQuestionComplete).
  *
  * @param {object} args - The questionnaire facts progress is built from.
  * @param {Category[]} args.categories - Pillars and their questions, in display order.
  * @param {QuestionScoreMap} args.questionScores - Answer rows keyed by functionoptionid.
  * @param {Record<number, QuestionScores>} args.scoreByFunction - The same rows keyed by functionid.
- * @param {boolean} args.isOpenCall - Whether the data call is still open.
+ * @param {boolean} args.confirmable - Whether carried-forward answers can be confirmed.
  * @param {number} args.selectedFunctionId - The functionid on screen.
  * @returns {QuestionProgress} Counts, per-pillar lookups and the current position.
  */
@@ -54,13 +54,13 @@ export const buildQuestionProgress = ({
   categories,
   questionScores,
   scoreByFunction,
-  isOpenCall,
+  confirmable,
   selectedFunctionId,
 }: {
   categories: Category[]
   questionScores: QuestionScoreMap
   scoreByFunction: Record<number, QuestionScores>
-  isOpenCall: boolean
+  confirmable: boolean
   selectedFunctionId: number
 }): QuestionProgress => {
   const totalQuestions = categories.reduce(
@@ -71,7 +71,10 @@ export const buildQuestionProgress = ({
   const answeredFunctionIds = new Set<number>()
   for (const row of Object.values(questionScores)) {
     const functionid = row.functionoption?.functionid
-    if (typeof functionid === 'number' && isQuestionComplete(row, isOpenCall)) {
+    if (
+      typeof functionid === 'number' &&
+      isQuestionComplete(row, confirmable)
+    ) {
       answeredFunctionIds.add(functionid)
     }
   }
@@ -81,7 +84,7 @@ export const buildQuestionProgress = ({
       .length
 
   const carryStateFor = (functionid: number): CarryForwardState =>
-    carryForwardState(scoreByFunction[functionid], isOpenCall)
+    carryForwardState(scoreByFunction[functionid], confirmable)
 
   // Every pillar shows how many carried-forward answers still need
   // confirming, so the remaining work can be seen without opening each one.

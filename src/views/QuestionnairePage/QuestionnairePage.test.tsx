@@ -1396,14 +1396,16 @@ describe('carried-forward confirmation', () => {
     'Review the carried-forward answer and confirm it, or write a new justification, before continuing.'
 
   // A past-deadline cycle. OWNER stays writable past the deadline, so this
-  // isolates the open-call gate from the read-only one.
-  const closedCallCtx = () => {
+  // isolates the closed-call gate from the read-only one. Before FY26, closed
+  // calls have nothing to confirm.
+  const closedCallCtx = (fiscal_year = 2025) => {
     const deadline = '2001-01-01T00:00:00Z'
     const call = {
       datacallid: 5,
       datacall: 'FY2026 Q1',
       datecreated: '',
       deadline,
+      fiscal_year,
     }
     return {
       latestDeadline: deadline,
@@ -2321,7 +2323,7 @@ describe('carried-forward confirmation', () => {
     expect(screen.queryByText(HELPER_COPY)).not.toBeInTheDocument()
   })
 
-  it('renders no carried-forward treatment on a closed data call', async () => {
+  it('renders no carried-forward treatment on a closed call before FY26', async () => {
     installScoreMocks([carried7006()])
     setMockCtx(makeCtx(closedCallCtx()))
 
@@ -2330,6 +2332,77 @@ describe('carried-forward confirmation', () => {
     await waitFor(() =>
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     )
+    expect(
+      screen.queryByText('Carried forward - not yet confirmed')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', {
+        name: 'Confirm this answer is still accurate',
+      })
+    ).not.toBeInTheDocument()
+  })
+
+  it('lets an admin confirm on a closed FY26 call', async () => {
+    installScoreMocks([carried7006()])
+    setMockCtx(
+      makeCtx({
+        ...closedCallCtx(2026),
+        userInfo: {
+          userid: 'u-3',
+          email: 'opdiv.admin@hhs.gov',
+          fullname: 'OpDiv Admin',
+          role: 'OPDIV_ADMIN',
+        } as userData,
+      })
+    )
+
+    renderAt(DEEP_LINK)
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Confirm this answer is still accurate',
+      })
+    )
+    expect(
+      await screen.findByText('Updated this data call')
+    ).toBeInTheDocument()
+  })
+
+  it('summarizes what is left when an admin completes a closed FY26 call', async () => {
+    installScoreMocks([carried7006()])
+    setMockCtx(makeCtx(closedCallCtx(2026)))
+
+    renderAt(DEVICES_LINK)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete' }))
+    expect(
+      await screen.findByText('Carried forward - needs confirmation (1)')
+    ).toBeInTheDocument()
+  })
+
+  it('leaves a closed FY26 call unchanged for an ISSO', async () => {
+    installScoreMocks([carried7006()])
+    setMockCtx(
+      makeCtx({
+        ...closedCallCtx(2026),
+        userInfo: {
+          userid: 'u-4',
+          email: 'isso@hhs.gov',
+          fullname: 'Isso',
+          role: 'ISSO',
+          assignedfismasystems: [1002],
+        } as unknown as userData,
+      })
+    )
+
+    renderAt(DEEP_LINK)
+
+    expect(
+      await screen.findByText(
+        /This datacall has closed|This datacall is closed/i
+      )
+    ).toBeInTheDocument()
+    await screen.findByRole('button', { name: /Next/ })
     expect(
       screen.queryByText('Carried forward - not yet confirmed')
     ).not.toBeInTheDocument()

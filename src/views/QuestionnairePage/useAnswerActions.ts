@@ -33,7 +33,7 @@ type UseAnswerActionsArgs = {
   // The functionid of the question on screen.
   questionId: number | null
   isReadOnly: boolean
-  isOpenCall: boolean
+  confirmable: boolean
   // The saved row behind the question on screen, if it has one.
   currentSavedScore: QuestionScores | undefined
   // The answer as edited, and the values it was seeded with. scoreid is 0
@@ -76,7 +76,7 @@ type UseAnswerActionsArgs = {
  * @param args.datacallID - The data call on screen.
  * @param args.questionId - The functionid of the question on screen.
  * @param args.isReadOnly - The session can't save.
- * @param args.isOpenCall - The data call is still open.
+ * @param args.confirmable - Carried-forward answers can be confirmed.
  * @param args.currentSavedScore - The saved row behind the question, if any.
  * @param args.answer - The answer as edited and the values it was seeded with.
  * @param args.optionIds - Reads the question's option ids when Complete runs.
@@ -99,7 +99,7 @@ export function useAnswerActions({
   datacallID,
   questionId,
   isReadOnly,
-  isOpenCall,
+  confirmable,
   currentSavedScore,
   answer,
   optionIds,
@@ -338,7 +338,7 @@ export function useAnswerActions({
       buildConfirmSummary(
         categories,
         fresh ? buildScoreByFunction(fresh) : scoreByFunction,
-        isOpenCall
+        confirmable
       )
     )
   }

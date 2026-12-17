@@ -47,6 +47,7 @@ import {
   type ConfirmSummaryEntry,
 } from './confirmState'
 import ConfirmSummaryDialog from './ConfirmSummaryDialog'
+import { tracksConfirmations } from '@/views/FismaTable/progressHelpers'
 import { resolveFipsBaseline } from './fipsBaseline'
 import {
   buildInsightJustification,
@@ -483,11 +484,17 @@ export default function QuestionnarePage() {
     priorReviewNeedsSave,
   }
 
+  // This page's own call, not the dashboard's pick; the context card reads it
+  // too.
+  const viewedDatacall =
+    datacalls.find((dc) => dc.datacallid === datacallID) ?? null
   // Carried-forward confirmation state, read from scores.status - the same
-  // persisted fact the Data Call Progress fraction counts. Open call only:
-  // historical rows are legitimately not_started forever. Read-only sessions
-  // see the badges but never the Confirm button.
-  const isOpenCall = !isPastDeadline
+  // persisted fact the Data Call Progress fraction counts. On a closed call,
+  // only for admins who can still confirm (ztmf-misc#543). Calls before FY26
+  // are excluded: imported rows are legitimately not_started forever.
+  const confirmable =
+    !isPastDeadline ||
+    (!isReadOnly && tracksConfirmations(viewedDatacall?.fiscal_year))
   // Every question's function, for the controls card's one request.
   const allFunctionIds = React.useMemo(
     () => categories.flatMap((c) => c.steps.map((s) => s.function.functionid)),
@@ -502,7 +509,7 @@ export default function QuestionnarePage() {
   // not detach the badge from the row it describes.
   const currentSavedScore =
     initQuestionChoice !== -1 ? questionScores[initQuestionChoice] : undefined
-  const currentCarryState = carryForwardState(currentSavedScore, isOpenCall)
+  const currentCarryState = carryForwardState(currentSavedScore, confirmable)
   // Answer history and undo (ztmf-misc#392). The hook owns the drawer state
   // and both requests, so this page adds none of its own.
   const answerHistory = useAnswerHistory({
@@ -523,7 +530,7 @@ export default function QuestionnarePage() {
     datacallID,
     questionId,
     isReadOnly,
-    isOpenCall,
+    confirmable,
     currentSavedScore,
     answer: {
       selectQuestionOption,
@@ -1054,12 +1061,12 @@ export default function QuestionnarePage() {
     categories,
     questionScores,
     scoreByFunction,
-    isOpenCall,
+    confirmable,
     selectedFunctionId: selectedIndex,
   })
   const card = buildQuestionCardState({
     isReadOnly,
-    isOpenCall,
+    confirmable,
     insightsPending,
     hasJustificationContext,
     hasPriorResponse: Boolean(currentPriorResponse),
@@ -1102,11 +1109,10 @@ export default function QuestionnarePage() {
     setSelectedIndex(id)
   }
 
-  // Next saves the current question on its own (#705). Complete on the open
-  // call summarizes instead of silently wrapping to question 1; a closed call
-  // keeps the wrap-around, harmless paging for a historical viewer.
+  // Next saves the current question on its own (#705). Complete summarizes
+  // while answers can be confirmed; otherwise it wraps to question 1, harmless paging for a historical viewer.
   const handleNextClick = () => {
-    if (isLastQuestion && isOpenCall) {
+    if (isLastQuestion && confirmable) {
       void actions.complete()
       return
     }
@@ -1139,14 +1145,6 @@ export default function QuestionnarePage() {
     )
     handleListItemClick(fn.function.functionid)
   }
-
-  // The questionnaire resolves its own call from route state / the URL, which
-  // can differ from the global dashboard selection (e.g. opened on a system's
-  // historical call while the dashboard aggregates the current year). The
-  // context card must describe THIS page's call, or its Active chip and dates
-  // contradict the closed-call banner below it.
-  const viewedDatacall =
-    datacalls.find((dc) => dc.datacallid === datacallID) ?? null
 
   // The data call the Compare-datacalls modal presents as "current". Prefer
   // the call this questionnaire actually resolved (datacallID covers every

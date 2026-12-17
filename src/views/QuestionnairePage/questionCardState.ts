@@ -52,7 +52,7 @@ export type QuestionCardState = {
  *
  * @param {object} args - The facts the card's rules read.
  * @param {boolean} args.isReadOnly - The session can't save.
- * @param {boolean} args.isOpenCall - The data call is still open.
+ * @param {boolean} args.confirmable - Carried-forward answers can be confirmed.
  * @param {boolean} args.insightsPending - Insights are still loading.
  * @param {boolean} args.hasJustificationContext - There is a prior response or suggestion to review.
  * @param {boolean} args.hasPriorResponse - There is a carried-forward prior response.
@@ -72,7 +72,7 @@ export type QuestionCardState = {
  */
 export const buildQuestionCardState = (args: {
   isReadOnly: boolean
-  isOpenCall: boolean
+  confirmable: boolean
   insightsPending: boolean
   hasJustificationContext: boolean
   hasPriorResponse: boolean
@@ -91,7 +91,7 @@ export const buildQuestionCardState = (args: {
 }): QuestionCardState => {
   const {
     isReadOnly,
-    isOpenCall,
+    confirmable,
     hasJustificationContext,
     priorReviewBlocked,
     stepFunctionId,
@@ -121,7 +121,7 @@ export const buildQuestionCardState = (args: {
     isReadOnly,
     hasScore: args.hasScore,
     priorReviewBlocked,
-    isOpenCall,
+    confirmable,
   })
 
   // Shared by the button label, the click handler and the hint, so they
@@ -130,13 +130,13 @@ export const buildQuestionCardState = (args: {
     args.selectedFunctionId === stepFunctionId[stepFunctionId.length - 1]
 
   // A read-only session never saves, so neither hint applies. Complete's hint
-  // holds only on an open call: a closed call wraps to question 1 instead of
-  // saving and summarizing. Next behaves the same on both.
+  // holds only while answers can be confirmed: otherwise it wraps to question
+  // 1 instead of summarizing. Next behaves the same on both.
   const navHint = isReadOnly
     ? ''
     : !isLastQuestion
       ? NEXT_HINT_MSG
-      : isOpenCall
+      : confirmable
         ? COMPLETE_HINT_MSG
         : ''
 
