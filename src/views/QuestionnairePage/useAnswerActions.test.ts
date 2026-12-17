@@ -74,7 +74,7 @@ function build(overrides: Partial<Args> = {}) {
     datacallID: DATACALL,
     questionId: 7006,
     isReadOnly: false,
-    isOpenCall: true,
+    confirmable: true,
     currentSavedScore: row(),
     answer: {
       selectQuestionOption: 100,

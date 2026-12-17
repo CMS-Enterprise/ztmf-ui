@@ -10,30 +10,31 @@ import type { QuestionScores, ScoreStatus, FismaQuestion } from '@/types'
 
 /**
  * The per-question classification every piece of confirmation UI reads.
- * 'none' covers: no answer row, a closed call (historical rows are
- * legitimately not_started forever), or a backend that does not serve status
- * yet (degrade to no badges rather than badging everything).
+ * 'none' covers: no answer row, a call that can't be confirmed (closed,
+ * for anyone but an admin on FY26 or later), or a backend that does not serve
+ * status yet (degrade to no badges rather than badging everything).
  */
 export type CarryForwardState = 'unconfirmed' | 'updated' | 'none'
 
 export const carryForwardState = (
   score: QuestionScores | undefined,
-  isOpenCall: boolean
+  confirmable: boolean
 ): CarryForwardState => {
-  if (!isOpenCall || !score?.status) return 'none'
+  if (!confirmable || !score?.status) return 'none'
   return score.status === 'not_started' ? 'unconfirmed' : 'updated'
 }
 
 /**
- * Whether an answer counts toward questionnaire completion. On an open call,
- * carried-forward rows remain incomplete until their status is updated. Closed
- * calls and pre-status API responses retain the legacy row-presence behavior.
+ * Whether an answer counts toward questionnaire completion. While answers can
+ * be confirmed, carried-forward rows remain incomplete until their status is
+ * updated. Other calls and pre-status API responses retain the legacy
+ * row-presence behavior.
  */
 export const isQuestionComplete = (
   score: QuestionScores | undefined,
-  isOpenCall: boolean
+  confirmable: boolean
 ): boolean =>
-  Boolean(score) && carryForwardState(score, isOpenCall) !== 'unconfirmed'
+  Boolean(score) && carryForwardState(score, confirmable) !== 'unconfirmed'
 
 /**
  * Whether the inline Confirm button renders. It is the explicit act for an
@@ -101,7 +102,7 @@ export type ConfirmSummary = {
 export const buildConfirmSummary = (
   categories: { name: string; steps: FismaQuestion[] }[],
   scoreByFunction: Record<number, QuestionScores>,
-  isOpenCall: boolean
+  confirmable: boolean
 ): ConfirmSummary => {
   const summary: ConfirmSummary = {
     total: 0,
@@ -123,7 +124,7 @@ export const buildConfirmSummary = (
         })
         continue
       }
-      switch (carryForwardState(score, isOpenCall)) {
+      switch (carryForwardState(score, confirmable)) {
         case 'unconfirmed':
           summary.unconfirmed.push({
             functionid,

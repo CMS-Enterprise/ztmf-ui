@@ -12,11 +12,11 @@ describe('canUndoAnswer', () => {
     isReadOnly: false,
     hasScore: true,
     priorReviewBlocked: false,
-    isOpenCall: true,
+    confirmable: true,
   }
 
   it('offers undo to an admin on a closed call, where the server allows it', () => {
-    expect(canUndoAnswer({ ...base, state: 'none', isOpenCall: false })).toBe(
+    expect(canUndoAnswer({ ...base, state: 'none', confirmable: false })).toBe(
       true
     )
   })
@@ -75,7 +75,7 @@ describe('Confirm and Undo are mutually exclusive', () => {
     isReadOnly: boolean
     hasScore: boolean
     priorReviewBlocked: boolean
-    isOpenCall: boolean
+    confirmable: boolean
   }[] = []
 
   for (const state of STATES)
@@ -84,7 +84,7 @@ describe('Confirm and Undo are mutually exclusive', () => {
         for (const isReadOnly of BOOLS)
           for (const hasScore of BOOLS)
             for (const priorReviewBlocked of BOOLS)
-              for (const isOpenCall of BOOLS)
+              for (const confirmable of BOOLS)
                 cases.push({
                   state,
                   headUndoable,
@@ -92,7 +92,7 @@ describe('Confirm and Undo are mutually exclusive', () => {
                   isReadOnly,
                   hasScore,
                   priorReviewBlocked,
-                  isOpenCall,
+                  confirmable,
                 })
 
   it('covers every state and flag combination', () => {
@@ -117,7 +117,7 @@ describe('Confirm and Undo are mutually exclusive', () => {
       isReadOnly: false,
       hasScore: true,
       priorReviewBlocked: false,
-      isOpenCall: true,
+      confirmable: true,
     }
     // A carried-forward answer awaiting review: Confirm only.
     expect(canConfirmCarryForward({ ...settled, state: 'unconfirmed' })).toBe(
