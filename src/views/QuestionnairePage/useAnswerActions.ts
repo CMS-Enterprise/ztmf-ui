@@ -316,9 +316,9 @@ export function useAnswerActions({
   const [confirmSummary, setConfirmSummary] =
     React.useState<ConfirmSummary | null>(null)
 
-  // Complete on the open call: save the current question as Next always has,
-  // then show one end-of-questionnaire summary instead of silently looping
-  // back to question 1. Built from a freshly-awaited scores fetch so the
+  // Complete while answers can be confirmed: save the current question as Next
+  // always has, then show one end-of-questionnaire summary instead of silently
+  // looping back to question 1. Built from a freshly-awaited scores fetch so the
   // just-saved answer counts; falls back to the on-screen map on failure.
   const complete = async () => {
     draft.invalidatePending()

@@ -1110,7 +1110,8 @@ export default function QuestionnarePage() {
   }
 
   // Next saves the current question on its own (#705). Complete summarizes
-  // while answers can be confirmed; otherwise it wraps to question 1, harmless paging for a historical viewer.
+  // while answers can be confirmed; otherwise it wraps to question 1, harmless
+  // paging for a historical viewer.
   const handleNextClick = () => {
     if (isLastQuestion && confirmable) {
       void actions.complete()

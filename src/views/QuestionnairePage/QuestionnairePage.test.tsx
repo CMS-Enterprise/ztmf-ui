@@ -2329,8 +2329,13 @@ describe('carried-forward confirmation', () => {
 
     renderAt(DEEP_LINK)
 
+    // The saved answer is on screen, so a badge would be too.
     await waitFor(() =>
-      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      expect(
+        screen
+          .getAllByRole('radio')
+          .some((r) => (r as HTMLInputElement).checked)
+      ).toBe(true)
     )
     expect(
       screen.queryByText('Carried forward - not yet confirmed')
