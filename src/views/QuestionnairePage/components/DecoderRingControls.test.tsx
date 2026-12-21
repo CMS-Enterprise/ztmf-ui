@@ -9,6 +9,7 @@ jest.mock('@/axiosConfig', () => ({
   __esModule: true,
   default: { get: jest.fn() },
 }))
+jest.mock('@/utils/exportSystems', () => ({ saveDownload: jest.fn() }))
 
 const get = axiosInstance.get as jest.Mock
 
@@ -128,6 +129,67 @@ describe('DecoderRingControls', () => {
     await userEvent.click(await chip('AC-02 Control 2'))
     expect(screen.getByText('Control 2')).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it("offers ZTMF's export in place of Decoder Ring's links on a NIST system", async () => {
+    respond({
+      status: 'ok',
+      catalogKey: 'nist-800-53-r5',
+      catalogLabel: 'NIST SP 800-53 Rev. 5.2.0',
+      controls: [{ ...control(2), href: undefined }],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        datacallId={3}
+      />
+    )
+
+    await userEvent.click(await chip('AC-02 Control 2'))
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /for their full text/ })
+    ).not.toBeInTheDocument()
+    await userEvent.hover(
+      screen.getByRole('button', { name: 'About Decoder Ring' })
+    )
+    expect(
+      await screen.findByText(
+        /For full control details, use the export button\./
+      )
+    ).toBeInTheDocument()
+    get.mockResolvedValueOnce({ data: new Blob() })
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: "Export this question's controls with their full text (.xlsx), with the next level highlighted",
+      })
+    )
+    expect(get).toHaveBeenLastCalledWith(
+      '/fismasystems/1/controls/export?datacallid=3&functionid=7&needed=true',
+      { responseType: 'blob' }
+    )
+  })
+
+  it('offers no export hint to a CMS system without links (Entra users)', async () => {
+    respond({
+      status: 'ok',
+      catalogKey: 'cms-ars-5.2',
+      controls: [{ ...control(2), href: undefined }],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        datacallId={3}
+      />
+    )
+
+    await userEvent.click(await chip('AC-02 Control 2'))
+    expect(screen.getByText('Control 2')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /export/i })).toBeNull()
   })
 
   it('lists only what the system needs, counting HVA on top of its level', async () => {
@@ -500,6 +562,49 @@ describe('DecoderRingControls', () => {
     )
     await waitFor(() => expect(get).toHaveBeenCalled())
     await waitFor(() => expect(container).toBeEmptyDOMElement())
+  })
+
+  it('exports the listed controls from ZTMF on a NIST system, following the toggle', async () => {
+    respond({
+      profile: { level: 'Low', hva: false, source: 'system' },
+      status: 'ok',
+      catalogKey: 'nist-800-53-r5',
+      controls: [
+        { ...control(1, ['Low']), href: undefined },
+        { ...control(3, ['High']), href: undefined },
+      ],
+    })
+    renderWithQueryClient(
+      <DecoderRingControls
+        functionId={7}
+        functionIds={[7]}
+        fismaSystemId={1}
+        datacallId={3}
+      />
+    )
+    const exportButton = () =>
+      screen.findByRole('button', {
+        name: /^Export this question's controls with their full text/,
+      })
+
+    get.mockResolvedValueOnce({ data: new Blob() })
+    await userEvent.click(await exportButton())
+    expect(get).toHaveBeenLastCalledWith(
+      '/fismasystems/1/controls/export?datacallid=3&functionid=7&needed=true',
+      { responseType: 'blob' }
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Show 1 not required for this system',
+      })
+    )
+    get.mockResolvedValueOnce({ data: new Blob() })
+    await userEvent.click(await exportButton())
+    expect(get).toHaveBeenLastCalledWith(
+      '/fismasystems/1/controls/export?datacallid=3&functionid=7',
+      { responseType: 'blob' }
+    )
   })
 
   it('exports the listed controls from Decoder Ring, following the toggle', async () => {

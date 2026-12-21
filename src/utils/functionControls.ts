@@ -84,15 +84,22 @@ export function useSystemControls(
 /**
  * Downloads the system's controls for its questions as one workbook: Decoder
  * Ring's export of them, with ZTMF's questions sheet and the next-level controls
- * filled for this data call's answers. With a function, only that question's.
+ * filled for this data call's answers. With a function, only that question's;
+ * with neededOnly, only the controls the system needs.
  */
 export async function exportSystemControls(
   systemId: number,
   datacallId: number,
-  functionId?: number
+  functionId?: number,
+  neededOnly = false
 ): Promise<void> {
   const response = await axiosInstance.get(
-    apiPaths.fismaSystems.controlsExport(systemId, datacallId, functionId),
+    apiPaths.fismaSystems.controlsExport(
+      systemId,
+      datacallId,
+      functionId,
+      neededOnly
+    ),
     { responseType: 'blob' }
   )
   saveDownload(response)

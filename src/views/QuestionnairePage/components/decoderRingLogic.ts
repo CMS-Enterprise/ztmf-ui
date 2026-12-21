@@ -30,8 +30,15 @@ export function neededControls(
     : controls
 }
 
-export const DECODER_RING_ABOUT =
-  "Decoder Ring is CMS's lookup tool that maps security controls (CMS ARS and NIST SP 800-53) to the CISA Zero Trust Maturity Model. These are the controls it maps to this question's Zero Trust function."
+/** What Decoder Ring is; `each` where the controls of several questions are listed. */
+export const decoderRingAbout = (each = false) =>
+  `Decoder Ring is CMS's lookup tool that maps security controls (CMS ARS and NIST SP 800-53) to the CISA Zero Trust Maturity Model. These are the controls it maps to ${each ? 'each' : 'this'} question's Zero Trust function.`
+
+export const EXPORT_HINT = 'For full control details, use the export button.'
+
+/** NIST SP 800-53, which non-CMS systems read; Decoder Ring names it "nist-...". */
+export const isNistCatalog = (catalogKey: string | undefined) =>
+  catalogKey?.startsWith('nist-') ?? false
 
 /** Why there are no controls to list, or null when there are. */
 export function controlsStatusNote(data: QuestionControls): string | null {
