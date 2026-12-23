@@ -107,10 +107,16 @@ export const apiPaths = {
       withQuery(`/fismasystems/${systemId}/controls`, {
         functionid: functionIds,
       }),
-    controlsExport: (systemId: ApiId, datacallId: ApiId, functionId?: ApiId) =>
+    controlsExport: (
+      systemId: ApiId,
+      datacallId: ApiId,
+      functionId?: ApiId,
+      neededOnly = false
+    ) =>
       withQuery(`/fismasystems/${systemId}/controls/export`, {
         datacallid: datacallId,
         functionid: functionId,
+        needed: neededOnly ? 'true' : undefined,
       }),
     delegates: (systemId: ApiId) => `/fismasystems/${systemId}/delegates`,
     delegate: (systemId: ApiId, userId: ApiId) =>

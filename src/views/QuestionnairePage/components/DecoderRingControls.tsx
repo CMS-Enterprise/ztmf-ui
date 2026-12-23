@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
 import IconButton from '@mui/material/IconButton'
 import Link from '@mui/material/Link'
 import Menu from '@mui/material/Menu'
@@ -10,15 +11,24 @@ import Typography from '@mui/material/Typography'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
+import { isAxiosError } from 'axios'
 import { colors, fonts } from '@/theme/tokens'
 import Card from '@/components/ui/Card'
-import { hasDecoderRing, useSystemControls } from '@/utils/functionControls'
+import {
+  exportSystemControls,
+  hasDecoderRing,
+  useSystemControls,
+} from '@/utils/functionControls'
+import { isAuthHandled, notify } from '@/utils/notify'
+import { ERROR_MESSAGES } from '@/constants'
 import type { QuestionControl, QuestionControls, SystemControls } from '@/types'
 import { requirementFor, type SystemControlProfile } from '../fipsBaseline'
 import {
   controlsStatusNote,
-  DECODER_RING_ABOUT,
+  decoderRingAbout,
+  EXPORT_HINT,
   exportUrls,
+  isNistCatalog,
   neededControls,
   PRIVACY,
   SUPPLEMENTAL,
@@ -39,16 +49,20 @@ const COLLAPSED_COUNT = 16
  * questionnaire, read in one request so moving between questions needs none.
  * @param {number} props.fismaSystemId - The system answering; its OpDiv picks
  * the catalog (CMS ARS or NIST SP 800-53).
+ * @param {number} props.datacallId - The data call being answered, for ZTMF's
+ * export on NIST systems, which have no Decoder Ring links.
  * @returns {JSX.Element | null} The controls section.
  */
 export default function DecoderRingControls({
   functionId,
   functionIds,
   fismaSystemId,
+  datacallId,
 }: {
   functionId: number | undefined
   functionIds: readonly number[]
   fismaSystemId?: number
+  datacallId?: number
 }) {
   const { data: system } = useSystemControls(fismaSystemId, functionIds)
   // The API resolves the level, so every page marks the same controls.
@@ -69,6 +83,14 @@ export default function DecoderRingControls({
     controls: fc?.controls ?? [],
   }
   const status = controlsStatusNote(data)
+  const ztmfExport =
+    isNistCatalog(data.catalogKey) && fismaSystemId && datacallId
+      ? {
+          fismasystemid: fismaSystemId,
+          datacallid: datacallId,
+          functionid: functionId,
+        }
+      : undefined
   const showAll = showAllFor === functionId
   const listed =
     status === null
@@ -100,15 +122,34 @@ export default function DecoderRingControls({
             Related controls
           </Typography>
           {/* Stale means Decoder Ring isn't answering, so its export wouldn't either. */}
-          {data.status === 'ok' && data.publicUrl && listed.length > 0 && (
-            <ExportMenu
-              exportUrls={exportUrls(data.publicUrl, listed)}
-              count={listed.length}
-            />
-          )}
+          {data.status === 'ok' &&
+            listed.length > 0 &&
+            (data.publicUrl ? (
+              <ExportMenu
+                exportUrls={exportUrls(data.publicUrl, listed)}
+                count={listed.length}
+              />
+            ) : (
+              ztmfExport && (
+                <ExportControlsButton
+                  {...ztmfExport}
+                  neededOnly={!showAll}
+                  fullText
+                  compact
+                />
+              )
+            ))}
         </Box>
         {data.catalogLabel && (
-          <DecoderRingSource catalogLabel={data.catalogLabel} />
+          <DecoderRingSource
+            catalogLabel={data.catalogLabel}
+            exportHint={
+              !!ztmfExport &&
+              data.status === 'ok' &&
+              listed.length > 0 &&
+              !data.publicUrl
+            }
+          />
         )}
         <SystemLine systemProfile={systemProfile} />
       </Box>
@@ -436,13 +477,32 @@ function Note({ children }: { children: string }) {
 }
 
 /** The catalog line, with what Decoder Ring is a focus or hover away. */
-export function DecoderRingSource({ catalogLabel }: { catalogLabel: string }) {
+export function DecoderRingSource({
+  catalogLabel,
+  exportHint = false,
+  each = false,
+}: {
+  catalogLabel: string
+  /** Points to the export for the full text; only where that button shows. */
+  exportHint?: boolean
+  /** Describes the controls of several questions, as Pillar Scores lists them. */
+  each?: boolean
+}) {
   // The icon runs on with the text, so it wraps with it rather than holding the
   // card's right edge.
   return (
     <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>
       {`${catalogLabel}, from Decoder Ring`}
-      <Tooltip title={DECODER_RING_ABOUT} placement="top" arrow describeChild>
+      <Tooltip
+        title={
+          exportHint
+            ? `${decoderRingAbout(each)} ${EXPORT_HINT}`
+            : decoderRingAbout(each)
+        }
+        placement="top"
+        arrow
+        describeChild
+      >
         <IconButton
           size="small"
           aria-label="About Decoder Ring"
@@ -566,5 +626,97 @@ function ControlDetail({
         </Typography>
       )}
     </>
+  )
+}
+
+/** What ZTMF exports: a system's controls for a data call, or one question's. */
+export type ControlsExportTarget = {
+  fismasystemid: number
+  datacallid: number
+  functionid?: number
+  /** Leaves out the controls the system doesn't need, as the card lists them. */
+  neededOnly?: boolean
+}
+
+/** Downloads ZTMF's controls export, telling the user why when it can't. */
+function useControlsExport({
+  fismasystemid,
+  datacallid,
+  functionid,
+  neededOnly,
+}: ControlsExportTarget) {
+  const [exporting, setExporting] = useState(false)
+  const run = async () => {
+    setExporting(true)
+    try {
+      await exportSystemControls(
+        fismasystemid,
+        datacallid,
+        functionid,
+        neededOnly
+      )
+    } catch (error) {
+      if (!isAuthHandled(error)) {
+        const status = isAxiosError(error) ? error.response?.status : undefined
+        notify(
+          status === 503
+            ? "Decoder Ring isn't responding, so the controls can't be exported. Try again shortly."
+            : status === 429
+              ? 'Exports are busy right now. Try again in a few seconds.'
+              : status === 404
+                ? 'There are no controls to export.'
+                : ERROR_MESSAGES.tryAgain,
+          'warning',
+          { autoHideDuration: 4000 }
+        )
+      }
+    } finally {
+      setExporting(false)
+    }
+  }
+  return { exporting, run }
+}
+
+/**
+ * Downloads every question's controls, with the next-level ones filled, or one
+ * question's given its function. All questions, whatever the filters: the
+ * workbook has filters of its own.
+ */
+export function ExportControlsButton({
+  fullText = false,
+  compact = false,
+  ...target
+}: ControlsExportTarget & {
+  /** On NIST systems, which have no Decoder Ring links: says the file carries the controls' text. */
+  fullText?: boolean
+  /** Sized like the questionnaire card's Decoder Ring menu, so the header keeps its height. */
+  compact?: boolean
+}) {
+  const { exporting, run } = useControlsExport(target)
+  const what =
+    target.functionid === undefined ? 'controls' : "this question's controls"
+  const label = `Export ${what}${fullText ? ' with their full text' : ''} (.xlsx)`
+  return (
+    <Tooltip title={label} placement="top" arrow>
+      <span>
+        <IconButton
+          size="small"
+          aria-label={`${label}, with the next level highlighted`}
+          onClick={run}
+          disabled={exporting}
+          sx={{
+            ...(compact && { my: -0.5, mr: -0.75 }),
+            color: colors.neutral500,
+            '&:hover, &:focus-visible': { color: colors.primary },
+          }}
+        >
+          {exporting ? (
+            <CircularProgress size={18} aria-label="Exporting" />
+          ) : (
+            <FileDownloadOutlinedIcon sx={{ fontSize: compact ? 18 : 20 }} />
+          )}
+        </IconButton>
+      </span>
+    </Tooltip>
   )
 }

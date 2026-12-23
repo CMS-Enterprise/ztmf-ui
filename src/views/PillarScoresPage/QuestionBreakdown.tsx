@@ -6,11 +6,6 @@ import TableCell from '@mui/material/TableCell'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import Button from '@mui/material/Button'
-import CircularProgress from '@mui/material/CircularProgress'
-import IconButton from '@mui/material/IconButton'
-import Tooltip from '@mui/material/Tooltip'
-import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
-import { isAxiosError } from 'axios'
 import Typography from '@mui/material/Typography'
 import { colors } from '@/theme/tokens'
 import type { ScoreTier } from '@/types'
@@ -20,20 +15,16 @@ import FilterAutocomplete from './components/FilterAutocomplete'
 import BreakdownHeadCell from './components/BreakdownHeadCell'
 import { breakdownCellSx } from './components/breakdownCellSx'
 import { useQuestionBreakdown } from './useQuestionBreakdown'
-import {
-  exportSystemControls,
-  hasDecoderRing,
-  useSystemControls,
-} from '@/utils/functionControls'
-import { isAuthHandled, notify } from '@/utils/notify'
-import { ERROR_MESSAGES } from '@/constants'
+import { hasDecoderRing, useSystemControls } from '@/utils/functionControls'
 import type { SystemControls } from '@/types'
 import { maturityTargetFor } from '@/views/QuestionnairePage/fipsBaseline'
 import {
   ControlChips,
   DecoderRingSource,
+  ExportControlsButton,
 } from '@/views/QuestionnairePage/components/DecoderRingControls'
 import {
+  isNistCatalog,
   neededControls,
   nextLevelControls,
 } from '@/views/QuestionnairePage/components/decoderRingLogic'
@@ -122,7 +113,16 @@ export default function QuestionBreakdown({
               ? 'Loading...'
               : `${rows.length} ${rows.length === 1 ? 'question' : 'questions'}`}
           </Typography>
-          {showControls && <ControlsLegend controls={controls} />}
+          {showControls && (
+            <ControlsLegend
+              controls={controls}
+              exportHint={
+                anyControls &&
+                controls.status === 'ok' &&
+                isNistCatalog(controls.catalogKey)
+              }
+            />
+          )}
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {/* The export is built from Decoder Ring, so only while it answers. */}
@@ -130,6 +130,7 @@ export default function QuestionBreakdown({
             <ExportControlsButton
               fismasystemid={fismasystemid}
               datacallid={datacallid}
+              fullText={isNistCatalog(controls?.catalogKey)}
             />
           )}
           <FilterAutocomplete
@@ -263,6 +264,7 @@ export default function QuestionBreakdown({
                               fismasystemid={fismasystemid}
                               datacallid={datacallid}
                               functionid={r.functionid}
+                              fullText={isNistCatalog(controls?.catalogKey)}
                             />
                           )}
                         </Box>
@@ -285,79 +287,23 @@ const TARGET_LABEL: Record<number, string> = {
   4: 'Optimal',
 }
 
-/**
- * Downloads every question's controls, with the next-level ones filled, or one
- * question's given its function. All questions, whatever the filters: the
- * workbook has filters of its own.
- */
-function ExportControlsButton({
-  fismasystemid,
-  datacallid,
-  functionid,
-}: {
-  fismasystemid: number
-  datacallid: number
-  functionid?: number
-}) {
-  const [exporting, setExporting] = useState(false)
-  const label =
-    functionid === undefined
-      ? 'Export controls (.xlsx)'
-      : "Export this question's controls (.xlsx)"
-  const handleExport = async () => {
-    setExporting(true)
-    try {
-      await exportSystemControls(fismasystemid, datacallid, functionid)
-    } catch (error) {
-      if (!isAuthHandled(error)) {
-        const status = isAxiosError(error) ? error.response?.status : undefined
-        notify(
-          status === 503
-            ? "Decoder Ring isn't responding, so the controls can't be exported. Try again shortly."
-            : status === 429
-              ? 'Exports are busy right now. Try again in a few seconds.'
-              : status === 404
-                ? 'There are no controls to export.'
-                : ERROR_MESSAGES.tryAgain,
-          'warning',
-          { autoHideDuration: 4000 }
-        )
-      }
-    } finally {
-      setExporting(false)
-    }
-  }
-  return (
-    <Tooltip title={label} placement="top" arrow>
-      <span>
-        <IconButton
-          size="small"
-          aria-label={`${label}, with the next level highlighted`}
-          onClick={handleExport}
-          disabled={exporting}
-          sx={{
-            color: colors.neutral500,
-            '&:hover, &:focus-visible': { color: colors.primary },
-          }}
-        >
-          {exporting ? (
-            <CircularProgress size={18} aria-label="Exporting" />
-          ) : (
-            <FileDownloadOutlinedIcon sx={{ fontSize: 20 }} />
-          )}
-        </IconButton>
-      </span>
-    </Tooltip>
-  )
-}
-
 /** The column's catalog and what a filled chip means, under the card title. */
-function ControlsLegend({ controls }: { controls: SystemControls }) {
+function ControlsLegend({
+  controls,
+  exportHint,
+}: {
+  controls: SystemControls
+  exportHint: boolean
+}) {
   const systemProfile = controls.profile
   return (
     <Box sx={{ mt: 0.5 }}>
       {controls.catalogLabel && (
-        <DecoderRingSource catalogLabel={controls.catalogLabel} />
+        <DecoderRingSource
+          catalogLabel={controls.catalogLabel}
+          exportHint={exportHint}
+          each
+        />
       )}
       {controls.status === 'stale' && (
         <Typography sx={{ fontSize: 12, color: colors.neutral500 }}>

@@ -1,4 +1,8 @@
-import { exportUrls, nextLevelControls } from './decoderRingLogic'
+import {
+  exportUrls,
+  isNistCatalog,
+  nextLevelControls,
+} from './decoderRingLogic'
 
 const control = (
   n: string,
@@ -79,5 +83,13 @@ describe('exportUrls', () => {
     expect(pageUrl.searchParams.get('pick')).toBe('AC-02,AC-02(01)')
     expect(pageUrl.searchParams.get('enhancements')).toBe('without')
     expect(pageUrl.searchParams.has('format')).toBe(false)
+  })
+})
+
+describe('isNistCatalog', () => {
+  it('is NIST only for a NIST catalog key', () => {
+    expect(isNistCatalog('nist-800-53-r5')).toBe(true)
+    expect(isNistCatalog('cms-ars-5.2')).toBe(false)
+    expect(isNistCatalog(undefined)).toBe(false)
   })
 })

@@ -29,6 +29,8 @@ export type SectionRailProps = {
   onFunctionClick: (fn: FismaQuestion) => void
   /** The system answering, whose OpDiv picks the controls' catalog. */
   fismaSystemId?: number
+  /** The data call being answered, for the controls export; 0 or unset while loading. */
+  datacallId?: number
   /** Every functionid in the questionnaire, for the controls card's one request. */
   functionIds?: readonly number[]
 }
@@ -50,6 +52,7 @@ export default function SectionRail({
   carryStateFor,
   onFunctionClick,
   fismaSystemId,
+  datacallId,
   functionIds = [],
 }: SectionRailProps) {
   if (!category) {
@@ -220,6 +223,7 @@ export default function SectionRail({
         }
         functionIds={functionIds}
         fismaSystemId={fismaSystemId}
+        datacallId={datacallId}
       />
       <CisaReferenceCard />
     </Box>

@@ -1362,6 +1362,7 @@ export default function QuestionnarePage() {
               if (currentCategory) navigateToFunction(currentCategory.name, fn)
             }}
             fismaSystemId={system}
+            datacallId={datacallID}
             functionIds={allFunctionIds}
           />
         </Box>
